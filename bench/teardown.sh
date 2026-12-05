@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Removes everything the benchmark made, then checks nothing is left:
+# the stack, the expiry role it keeps, and the data bucket's _engine/ prefix.
+#   bench/teardown.sh
+set -euo pipefail
+REGION="${AWS_REGION:-us-east-1}"
+ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+DATA_BUCKET="${DATA_BUCKET:-obs-data-$ACCOUNT-$REGION}"
+ROLE="obs-engine-bench-expiry-$REGION"
+
+if aws cloudformation describe-stacks --region "$REGION" --stack-name obs-engine-bench >/dev/null 2>&1; then
+  aws cloudformation delete-stack --region "$REGION" --stack-name obs-engine-bench
+  aws cloudformation wait stack-delete-complete --region "$REGION" --stack-name obs-engine-bench
+fi
+if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
+  for p in $(aws iam list-role-policies --role-name "$ROLE" --query PolicyNames --output text); do
+    aws iam delete-role-policy --role-name "$ROLE" --policy-name "$p"
+  done
+  aws iam delete-role --role-name "$ROLE"
+fi
+aws s3 rm "s3://$DATA_BUCKET/_engine/" --recursive --region "$REGION" --only-show-errors
+
+echo "Checking nothing is left:"
+left=0
+aws cloudformation describe-stacks --region "$REGION" --stack-name obs-engine-bench >/dev/null 2>&1 && { echo "  stack still there"; left=1; }
+aws iam get-role --role-name "$ROLE" >/dev/null 2>&1 && { echo "  expiry role still there"; left=1; }
+for f in obs-engine-worker obs-engine-query obs-engine-indexer; do
+  aws lambda get-function --region "$REGION" --function-name "$f" >/dev/null 2>&1 && { echo "  function $f still there"; left=1; }
+done
+aws iam get-role-policy --role-name "${QUERY_ROLE:-obs-query}" --policy-name obs-engine-bench >/dev/null 2>&1 \
+  && { echo "  bench policy still on the query role"; left=1; }
+aws scheduler get-schedule --region "$REGION" --name obs-engine-bench-expiry >/dev/null 2>&1 && { echo "  expiry schedule still there"; left=1; }
+n="$(aws s3api list-objects-v2 --bucket "$DATA_BUCKET" --prefix _engine/ --max-items 1 --query 'length(Contents || `[]`)' --output text --region "$REGION")"
+[ "$n" != "0" ] && { echo "  objects left under _engine/"; left=1; }
+[ "$left" = 0 ] && echo "  nothing left." || exit 1

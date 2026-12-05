@@ -1,3 +1,5 @@
 /target
 *.swp
 .DS_Store
+bench/build/
+bench-results*.json

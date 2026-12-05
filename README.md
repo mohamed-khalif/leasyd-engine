@@ -21,6 +21,8 @@ Parquet on Amazon S3, and answers queries with Lambda functions that run only wh
 | `crates/worker` | Runs a query's SQL over some files with DataFusion |
 | `crates/coordinator` | Fans a query out to workers and merges their answers |
 | `crates/index` | Per-file index (text pieces, value lists per row group) to skip files and row groups |
+| `crates/lambda` | The Lambda functions (coordinator, worker, indexer): thin wrappers |
+| `bench/` | The M2 benchmark against the current engine: stack, deploy, run, teardown |
 | `tests/fixtures` | Small Parquet files written by the current engine (synthetic demo data) |
 | `tests/golden` | Queries and the current engine's answers to them (`make_golden.py` records them) |
 | `docs/` | Design and decisions |

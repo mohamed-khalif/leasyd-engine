@@ -1,0 +1,189 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  leasyd-engine benchmark (M2): the Rust engine's coordinator, worker and indexer Lambdas, next to
+  the current engine, reading the same files as the same tenants. Deletes itself at ExpiresAt.
+  Deploy and remove with bench/deploy.sh and bench/teardown.sh.
+
+Parameters:
+  DataBucket:
+    Type: String
+    Description: The data bucket. Results, the result cache and file indexes go under its _engine/ prefix.
+  QueryRoleName:
+    Type: String
+    Description: The current engine's query role (trusted by the tenant reader role). The functions run as it.
+  TenantReaderRoleArn:
+    Type: String
+    Description: The role assumed (tagged with the tenant) to read one tenant's files.
+  LookupFunction:
+    Type: String
+    Description: The current engine's file lookup function (both engines read the same files).
+  ExpiresAt:
+    Type: String
+    AllowedPattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+    Description: When the stack deletes itself (UTC, yyyy-mm-ddThh:mm:ss).
+  MaxWorkers:
+    Type: Number
+    Default: 64
+
+Resources:
+  # What the functions need beyond the query role's own rights: the _engine/ prefix and invoking
+  # each other and the lookup. Removed with the stack.
+  BenchPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: obs-engine-bench
+      Roles: [!Ref QueryRoleName]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EngineObjects
+            Effect: Allow
+            Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+            Resource: !Sub "arn:aws:s3:::${DataBucket}/_engine/*"
+          - Sid: EngineFunctions
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource:
+              - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:obs-engine-*"
+              - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${LookupFunction}"
+
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/obs-engine-worker, RetentionInDays: 3 }
+  CoordinatorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/obs-engine-query, RetentionInDays: 3 }
+  IndexerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/obs-engine-indexer, RetentionInDays: 3 }
+
+  Worker:
+    Type: AWS::Lambda::Function
+    DependsOn: [WorkerLogs, BenchPolicy]
+    Properties:
+      FunctionName: obs-engine-worker
+      Description: leasyd-engine benchmark - reads some files with DataFusion
+      Runtime: provided.al2023
+      Architectures: [arm64]
+      Handler: bootstrap
+      Code: build/worker   # bench/deploy.sh packages it
+      Role: !Sub "arn:aws:iam::${AWS::AccountId}:role/${QueryRoleName}"
+      MemorySize: 3008   # as the current engine's worker
+      Timeout: 300
+      Environment:
+        Variables:
+          TENANT_READER_ROLE_ARN: !Ref TenantReaderRoleArn
+          RESULTS_BUCKET: !Ref DataBucket
+          CACHE_PREFIX: _engine/cache
+      Tags:
+        - { Key: project, Value: obs }
+        - { Key: purpose, Value: engine-bench }
+        - { Key: expires, Value: !Ref ExpiresAt }
+
+  Coordinator:
+    Type: AWS::Lambda::Function
+    DependsOn: [CoordinatorLogs, BenchPolicy]
+    Properties:
+      FunctionName: obs-engine-query
+      Description: leasyd-engine benchmark - lookup, prune, fan out, merge
+      Runtime: provided.al2023
+      Architectures: [arm64]
+      Handler: bootstrap
+      Code: build/coordinator   # bench/deploy.sh packages it
+      Role: !Sub "arn:aws:iam::${AWS::AccountId}:role/${QueryRoleName}"
+      MemorySize: 2048   # as the current engine's coordinator
+      Timeout: 300
+      Environment:
+        Variables:
+          TENANT_READER_ROLE_ARN: !Ref TenantReaderRoleArn
+          RESULTS_BUCKET: !Ref DataBucket
+          WORKER_FUNCTION: obs-engine-worker
+          LOOKUP_FUNCTION: !Ref LookupFunction
+          MAX_WORKERS: !Ref MaxWorkers
+          INDEX_PREFIX: _engine/index
+      Tags:
+        - { Key: project, Value: obs }
+        - { Key: purpose, Value: engine-bench }
+        - { Key: expires, Value: !Ref ExpiresAt }
+
+  Indexer:
+    Type: AWS::Lambda::Function
+    DependsOn: [IndexerLogs, BenchPolicy]
+    Properties:
+      FunctionName: obs-engine-indexer
+      Description: leasyd-engine benchmark - builds file indexes
+      Runtime: provided.al2023
+      Architectures: [arm64]
+      Handler: bootstrap
+      Code: build/indexer   # bench/deploy.sh packages it
+      Role: !Sub "arn:aws:iam::${AWS::AccountId}:role/${QueryRoleName}"
+      MemorySize: 3008
+      Timeout: 900
+      Environment:
+        Variables:
+          TENANT_READER_ROLE_ARN: !Ref TenantReaderRoleArn
+          RESULTS_BUCKET: !Ref DataBucket
+          INDEX_PREFIX: _engine/index
+      Tags:
+        - { Key: project, Value: obs }
+        - { Key: purpose, Value: engine-bench }
+        - { Key: expires, Value: !Ref ExpiresAt }
+
+  # Expiry: a one-time schedule deletes the stack. Its role is kept (a role can't be deleted while the
+  # deletion it started runs); teardown.sh removes it.
+  ExpiryRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "obs-engine-bench-expiry-${AWS::Region}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId } }
+      Policies:
+        - PolicyName: delete-the-bench-stack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [cloudformation:DeleteStack, cloudformation:DescribeStacks, cloudformation:DescribeStackResources]
+                Resource: !Ref AWS::StackId
+              - Effect: Allow
+                Action: [lambda:DeleteFunction, lambda:GetFunction]
+                Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:obs-engine-*"
+              - Effect: Allow
+                Action: [logs:DeleteLogGroup, logs:DescribeLogGroups]
+                Resource: "*"
+              - Effect: Allow
+                Action: [iam:DeleteRolePolicy, iam:GetRolePolicy]
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/${QueryRoleName}"
+              - Effect: Allow
+                Action: [scheduler:DeleteSchedule, scheduler:GetSchedule]
+                Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/obs-engine-bench-expiry"
+      Tags:
+        - { Key: project, Value: obs }
+        - { Key: purpose, Value: engine-bench }
+        - { Key: expires, Value: !Ref ExpiresAt }
+
+  Expiry:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: obs-engine-bench-expiry
+      Description: Deletes the leasyd-engine benchmark stack
+      ScheduleExpression: !Sub "at(${ExpiresAt})"
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: arn:aws:scheduler:::aws-sdk:cloudformation:deleteStack
+        RoleArn: !GetAtt ExpiryRole.Arn
+        Input: !Sub '{"StackName": "${AWS::StackName}"}'
+
+Outputs:
+  Coordinator:
+    Value: !Ref Coordinator
+  Indexer:
+    Value: !Ref Indexer
