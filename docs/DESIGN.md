@@ -126,7 +126,7 @@ except `storage` (and `lambda` for the runtime), so everything else is testable 
 ## 6. The public repository
 
 This repository is **public**. So: no secrets, account IDs, customer names or internal URLs in code,
-commits or issues; a licence file is needed (decision for the owner, section 9). The `Leasyd`
+commits or issues. No licence for now: the code is visible but not licensed for reuse (section 9). The `Leasyd`
 repository stays the product's home.
 
 ## 7. Plan (milestones)
@@ -159,6 +159,6 @@ Rough time: M0-M2 about 3-4 weeks, the rest about 2 months.
 ## 9. Decisions for the owner
 
 1. Scope: data engine only (this document) — **confirmed by the owner on 2026-12-05**.
-2. Licence for this public repository (e.g. Apache-2.0, or "all rights reserved"/no licence).
+2. Licence: **none for now** (all rights reserved; the code is visible but not licensed for reuse) — **owner, 2026-12-05**.
 3. Write path: WAL files on S3 (recommended) or keep the per-tenant Firehose streams.
 4. Compaction on Lambda only (simplest) or Lambda + Spot (cheaper at volume).
