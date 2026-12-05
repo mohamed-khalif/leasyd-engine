@@ -12,6 +12,11 @@ private = { ignore = true }   # our own crates (publish = false)
 
 [advisories]
 yanked = "deny"
+ignore = [
+  # chrono is marked unmaintained (informational: no vulnerability). Arrow and DataFusion depend on it,
+  # so it can't be removed from here; revisit when they move to another time library.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained notice only; required by Arrow and DataFusion" },
+]
 
 [bans]
 multiple-versions = "allow"
