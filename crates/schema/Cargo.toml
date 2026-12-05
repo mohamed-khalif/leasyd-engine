@@ -1,0 +1,18 @@
+[package]
+name = "leasyd-schema"
+description = "The tables Leasyd stores and their columns"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+arrow-schema.workspace = true
+
+[dev-dependencies]
+parquet.workspace = true
+
+[lints]
+workspace = true

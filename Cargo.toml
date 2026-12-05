@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "LicenseRef-Proprietary"   # no licence granted: all rights reserved (docs/DESIGN.md section 9)
+repository = "https://github.com/mohamed-khalif/leasyd-engine"
+
+# One version of each shared dependency for every crate. Arrow and Parquet follow DataFusion's.
+[workspace.dependencies]
+arrow-schema = "60.2.0"
+parquet = { version = "60.2.0", default-features = false, features = ["arrow", "zstd", "snap"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+
+# Small, fast-starting Lambda binaries (docs/DESIGN.md section 5).
+[profile.lambda]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
