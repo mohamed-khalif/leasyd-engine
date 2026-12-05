@@ -1,0 +1,884 @@
+[
+ {
+  "expected": {
+   "columns": [
+    "count"
+   ],
+   "rows": [
+    [
+     434
+    ]
+   ]
+  },
+  "name": "logs_count_all"
+ },
+ {
+  "expected": {
+   "columns": [
+    "severity_text",
+    "count"
+   ],
+   "rows": [
+    [
+     "INFO",
+     420
+    ],
+    [
+     "WARN",
+     12
+    ],
+    [
+     "ERROR",
+     2
+    ]
+   ]
+  },
+  "name": "logs_count_by_severity"
+ },
+ {
+  "expected": {
+   "columns": [
+    "severity_text",
+    "count"
+   ],
+   "rows": [
+    [
+     "WARN",
+     12
+    ],
+    [
+     "ERROR",
+     2
+    ]
+   ]
+  },
+  "name": "logs_errors_and_warnings"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.rum.type",
+    "count"
+   ],
+   "rows": [
+    [
+     "web_vital",
+     360
+    ],
+    [
+     "page_view",
+     72
+    ],
+    [
+     "js_error",
+     2
+    ]
+   ]
+  },
+  "name": "logs_by_attribute"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.url.path",
+    "severity_text",
+    "count"
+   ],
+   "rows": [
+    [
+     "/",
+     "INFO",
+     198
+    ],
+    [
+     "/product/{id}",
+     "INFO",
+     128
+    ],
+    [
+     "/cart",
+     "INFO",
+     72
+    ],
+    [
+     "/checkout",
+     "INFO",
+     22
+    ],
+    [
+     "/",
+     "WARN",
+     6
+    ]
+   ]
+  },
+  "name": "logs_by_two_fields"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.rum.vital.rating",
+    "count"
+   ],
+   "rows": [
+    [
+     "good",
+     60
+    ],
+    [
+     "needs-improvement",
+     8
+    ],
+    [
+     "poor",
+     4
+    ]
+   ]
+  },
+  "name": "logs_attribute_equals"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.rum.type",
+    "count"
+   ],
+   "rows": [
+    [
+     "web_vital",
+     360
+    ],
+    [
+     "page_view",
+     72
+    ],
+    [
+     "js_error",
+     2
+    ]
+   ]
+  },
+  "name": "logs_attribute_not_equals"
+ },
+ {
+  "expected": {
+   "columns": [
+    "count"
+   ],
+   "rows": [
+    [
+     72
+    ]
+   ]
+  },
+  "name": "logs_contains_case_insensitive"
+ },
+ {
+  "expected": {
+   "columns": [
+    "count"
+   ],
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  "name": "logs_contains_wildcards_literal"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.error.kind",
+    "count"
+   ],
+   "rows": [
+    [
+     "error",
+     2
+    ]
+   ]
+  },
+  "name": "logs_exists"
+ },
+ {
+  "expected": {
+   "columns": [
+    "count"
+   ],
+   "rows": [
+    [
+     432
+    ]
+   ]
+  },
+  "name": "logs_not_exists"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.rum.vital.name",
+    "count"
+   ],
+   "rows": [
+    [
+     "CLS",
+     72
+    ],
+    [
+     "LCP",
+     72
+    ]
+   ]
+  },
+  "name": "logs_in"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.rum.vital.name",
+    "count"
+   ],
+   "rows": [
+    [
+     null,
+     74
+    ],
+    [
+     "TTFB",
+     72
+    ],
+    [
+     "FCP",
+     72
+    ],
+    [
+     "INP",
+     72
+    ]
+   ]
+  },
+  "name": "logs_not_in"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.rum.vital.name",
+    "count"
+   ],
+   "rows": [
+    [
+     "TTFB",
+     72
+    ],
+    [
+     "FCP",
+     72
+    ]
+   ]
+  },
+  "name": "logs_regex"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.url.path",
+    "count"
+   ],
+   "rows": [
+    [
+     "/",
+     204
+    ],
+    [
+     "/cart",
+     72
+    ],
+    [
+     "/checkout",
+     26
+    ]
+   ]
+  },
+  "name": "logs_not_regex"
+ },
+ {
+  "expected": {
+   "columns": [
+    "count",
+    "min(attributes.rum.vital.value)",
+    "max(attributes.rum.vital.value)",
+    "sum(attributes.rum.vital.value)",
+    "avg(attributes.rum.vital.value)"
+   ],
+   "rows": [
+    [
+     72,
+     110.0,
+     566.0,
+     16366.0,
+     227.30555555555554
+    ]
+   ]
+  },
+  "name": "logs_numeric_attribute_aggs"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.url.path",
+    "p50(attributes.rum.vital.value)",
+    "p95(attributes.rum.vital.value)",
+    "count"
+   ],
+   "rows": [
+    [
+     "/product/{id}",
+     230.46599049511178,
+     554.643885437203,
+     22
+    ],
+    [
+     "/",
+     189.60494073569077,
+     394.1750542510501,
+     34
+    ],
+    [
+     "/checkout",
+     163.78787667482194,
+     230.46599049511178,
+     4
+    ],
+    [
+     "/cart",
+     141.48612605534774,
+     254.08875452086076,
+     12
+    ]
+   ]
+  },
+  "name": "logs_percentiles"
+ },
+ {
+  "expected": {
+   "columns": [
+    "ts:60",
+    "count"
+   ],
+   "rows": [
+    [
+     "2026-01-17T20:00:00.000000Z",
+     314
+    ],
+    [
+     "2026-01-17T20:01:00.000000Z",
+     96
+    ],
+    [
+     "2026-01-17T20:02:00.000000Z",
+     24
+    ]
+   ]
+  },
+  "name": "logs_per_minute"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.url.path",
+    "count"
+   ],
+   "rows": [
+    [
+     "/checkout",
+     26
+    ],
+    [
+     "/cart",
+     72
+    ],
+    [
+     "/product/{id}",
+     132
+    ]
+   ]
+  },
+  "name": "logs_order_asc_limit"
+ },
+ {
+  "expected": {
+   "columns": [
+    "severity_text",
+    "count"
+   ],
+   "rows": [
+    [
+     "INFO",
+     92
+    ],
+    [
+     "WARN",
+     4
+    ]
+   ]
+  },
+  "name": "logs_time_range_narrow"
+ },
+ {
+  "expected": {
+   "columns": [
+    "count"
+   ],
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  "name": "logs_services_filter_none"
+ },
+ {
+  "expected": {
+   "columns": [
+    "count"
+   ],
+   "rows": [
+    [
+     0
+    ]
+   ]
+  },
+  "name": "logs_match_attribute"
+ },
+ {
+  "expected": {
+   "columns": [
+    "ts",
+    "ts_unix_nano",
+    "observed_ts",
+    "service",
+    "severity_number",
+    "severity_text",
+    "body",
+    "trace_id",
+    "span_id",
+    "scope_name",
+    "attributes",
+    "resource_attributes"
+   ],
+   "rows": [
+    [
+     "2026-01-17T20:01:10.373859Z",
+     1768680070373859328,
+     null,
+     "shop-web",
+     13,
+     "WARN",
+     "CLS 0.274 poor /",
+     null,
+     null,
+     "leasyd-rum",
+     {
+      "rum.page_view_id": "7152f67039a73d94",
+      "rum.session_id": "f91500a3d20265d8dfe77082127e7d35",
+      "rum.type": "web_vital",
+      "rum.vital.name": "CLS",
+      "rum.vital.rating": "poor",
+      "rum.vital.value": "0.274",
+      "url.path": "/"
+     },
+     {
+      "browser.name": "Safari",
+      "browser.version": "17",
+      "deployment.environment": "prod",
+      "device.type": "desktop",
+      "os.name": "macOS",
+      "service.name": "shop-web",
+      "telemetry.sdk.name": "leasyd-rum"
+     }
+    ],
+    [
+     "2026-01-17T20:01:10.373859Z",
+     1768680070373859328,
+     null,
+     "shop-web",
+     13,
+     "WARN",
+     "CLS 0.274 poor /",
+     null,
+     null,
+     "leasyd-rum",
+     {
+      "rum.page_view_id": "7152f67039a73d94",
+      "rum.session_id": "f91500a3d20265d8dfe77082127e7d35",
+      "rum.type": "web_vital",
+      "rum.vital.name": "CLS",
+      "rum.vital.rating": "poor",
+      "rum.vital.value": "0.274",
+      "url.path": "/"
+     },
+     {
+      "browser.name": "Safari",
+      "browser.version": "17",
+      "deployment.environment": "prod",
+      "device.type": "desktop",
+      "os.name": "macOS",
+      "service.name": "shop-web",
+      "telemetry.sdk.name": "leasyd-rum"
+     }
+    ],
+    [
+     "2026-01-17T20:01:09.774093Z",
+     1768680069774093056,
+     null,
+     "shop-web",
+     13,
+     "WARN",
+     "CLS 0.294 poor /",
+     null,
+     null,
+     "leasyd-rum",
+     {
+      "rum.page_view_id": "dde79965cb9163b1",
+      "rum.session_id": "a39af69d5ececa7e0786a0f54dbb0e03",
+      "rum.type": "web_vital",
+      "rum.vital.name": "CLS",
+      "rum.vital.rating": "poor",
+      "rum.vital.value": "0.294",
+      "url.path": "/"
+     },
+     {
+      "browser.name": "Chrome",
+      "browser.version": "129",
+      "deployment.environment": "prod",
+      "device.type": "desktop",
+      "os.name": "Windows",
+      "service.name": "shop-web",
+      "telemetry.sdk.name": "leasyd-rum"
+     }
+    ],
+    [
+     "2026-01-17T20:01:09.774093Z",
+     1768680069774093056,
+     null,
+     "shop-web",
+     13,
+     "WARN",
+     "CLS 0.294 poor /",
+     null,
+     null,
+     "leasyd-rum",
+     {
+      "rum.page_view_id": "dde79965cb9163b1",
+      "rum.session_id": "a39af69d5ececa7e0786a0f54dbb0e03",
+      "rum.type": "web_vital",
+      "rum.vital.name": "CLS",
+      "rum.vital.rating": "poor",
+      "rum.vital.value": "0.294",
+      "url.path": "/"
+     },
+     {
+      "browser.name": "Chrome",
+      "browser.version": "129",
+      "deployment.environment": "prod",
+      "device.type": "desktop",
+      "os.name": "Windows",
+      "service.name": "shop-web",
+      "telemetry.sdk.name": "leasyd-rum"
+     }
+    ],
+    [
+     "2026-01-17T20:00:48.268888Z",
+     1768680048268888832,
+     null,
+     "shop-web",
+     13,
+     "WARN",
+     "LCP 4266 ms poor /product/{id}",
+     null,
+     null,
+     "leasyd-rum",
+     {
+      "rum.page_view_id": "ff3fd3318aa031ca",
+      "rum.session_id": "161f92c992b0de1a1b957a1b8f2751c1",
+      "rum.type": "web_vital",
+      "rum.vital.name": "LCP",
+      "rum.vital.rating": "poor",
+      "rum.vital.value": "4266",
+      "url.path": "/product/{id}"
+     },
+     {
+      "browser.name": "Chrome",
+      "browser.version": "129",
+      "deployment.environment": "prod",
+      "device.type": "mobile",
+      "os.name": "Android",
+      "service.name": "shop-web",
+      "telemetry.sdk.name": "leasyd-rum"
+     }
+    ]
+   ]
+  },
+  "name": "logs_search_newest"
+ },
+ {
+  "expected": {
+   "columns": [
+    "resource.service.name",
+    "count"
+   ],
+   "rows": [
+    [
+     "shop-web",
+     434
+    ]
+   ]
+  },
+  "name": "logs_resource_attribute"
+ },
+ {
+  "expected": {
+   "columns": [
+    "name",
+    "count"
+   ],
+   "rows": [
+    [
+     "ListProducts",
+     128
+    ],
+    [
+     "GetProduct",
+     86
+    ]
+   ]
+  },
+  "name": "spans_count_by_name"
+ },
+ {
+  "expected": {
+   "columns": [
+    "name",
+    "count",
+    "avg(duration_ns)",
+    "p99(duration_ns)",
+    "max(duration_ns)"
+   ],
+   "rows": [
+    [
+     "ListProducts",
+     128,
+     3768080.0,
+     14879136.74671639,
+     15144960.0
+    ],
+    [
+     "GetProduct",
+     86,
+     4022152.930232558,
+     9591224.21255725,
+     9734144.0
+    ]
+   ]
+  },
+  "name": "spans_duration_stats"
+ },
+ {
+  "expected": {
+   "columns": [
+    "attributes.rpc.method",
+    "count"
+   ],
+   "rows": [
+    [
+     "ListProducts",
+     22
+    ],
+    [
+     "GetProduct",
+     20
+    ]
+   ]
+  },
+  "name": "spans_slow"
+ },
+ {
+  "expected": {
+   "columns": [
+    "kind",
+    "status_code",
+    "count"
+   ],
+   "rows": [
+    [
+     2,
+     0,
+     214
+    ]
+   ]
+  },
+  "name": "spans_status_and_kind"
+ },
+ {
+  "expected": {
+   "columns": [
+    "ts",
+    "ts_unix_nano",
+    "end_ts",
+    "duration_ns",
+    "service",
+    "name",
+    "kind",
+    "status_code",
+    "status_message",
+    "trace_id",
+    "span_id",
+    "parent_span_id",
+    "trace_state",
+    "scope_name",
+    "attributes",
+    "resource_attributes",
+    "events",
+    "links",
+    "session_id",
+    "gen_ai_operation",
+    "gen_ai_model",
+    "gen_ai_agent",
+    "gen_ai_tool",
+    "gen_ai_input_tokens",
+    "gen_ai_output_tokens",
+    "gen_ai_cost"
+   ],
+   "rows": [
+    [
+     "2026-01-17T20:00:55.776419Z",
+     1768680055776419584,
+     "2026-01-17T20:00:55.778458Z",
+     2039296,
+     "product-catalog",
+     "GetProduct",
+     2,
+     0,
+     null,
+     "48fcc79982e3c2b00f628ee15bbdca9c",
+     "0aadc4b76d586847",
+     "26eed7d514da7d3d",
+     null,
+     "product-catalog",
+     {
+      "app.product.id": "9SIQT8TOJO",
+      "rpc.method": "GetProduct",
+      "rpc.system": "grpc"
+     },
+     {
+      "deployment.environment": "production",
+      "host.name": "ip-10-0-2-114.ec2.internal",
+      "k8s.namespace.name": "shop",
+      "k8s.pod.name": "product-catalog-a4d1fdf4a-6d275",
+      "service.name": "product-catalog",
+      "service.namespace": "shop",
+      "service.version": "1.9.3",
+      "telemetry.sdk.language": "go",
+      "telemetry.sdk.name": "opentelemetry"
+     },
+     [],
+     [],
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     "2026-01-17T20:00:55.776419Z",
+     1768680055776419584,
+     "2026-01-17T20:00:55.778458Z",
+     2039296,
+     "product-catalog",
+     "GetProduct",
+     2,
+     0,
+     null,
+     "48fcc79982e3c2b00f628ee15bbdca9c",
+     "0aadc4b76d586847",
+     "26eed7d514da7d3d",
+     null,
+     "product-catalog",
+     {
+      "app.product.id": "9SIQT8TOJO",
+      "rpc.method": "GetProduct",
+      "rpc.system": "grpc"
+     },
+     {
+      "deployment.environment": "production",
+      "host.name": "ip-10-0-2-114.ec2.internal",
+      "k8s.namespace.name": "shop",
+      "k8s.pod.name": "product-catalog-a4d1fdf4a-6d275",
+      "service.name": "product-catalog",
+      "service.namespace": "shop",
+      "service.version": "1.9.3",
+      "telemetry.sdk.language": "go",
+      "telemetry.sdk.name": "opentelemetry"
+     },
+     [],
+     [],
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     "2026-01-17T20:00:54.482785Z",
+     1768680054482785024,
+     "2026-01-17T20:00:54.490675Z",
+     7890432,
+     "product-catalog",
+     "GetProduct",
+     2,
+     0,
+     null,
+     "3f573f23e315bd02938549daf31534e3",
+     "427669e7e49d56c9",
+     "3afad2d3a7f777a8",
+     null,
+     "product-catalog",
+     {
+      "app.product.id": "L9ECAV7KIM",
+      "rpc.method": "GetProduct",
+      "rpc.system": "grpc"
+     },
+     {
+      "deployment.environment": "production",
+      "host.name": "ip-10-0-2-114.ec2.internal",
+      "k8s.namespace.name": "shop",
+      "k8s.pod.name": "product-catalog-a4d1fdf4a-21c37",
+      "service.name": "product-catalog",
+      "service.namespace": "shop",
+      "service.version": "1.9.3",
+      "telemetry.sdk.language": "go",
+      "telemetry.sdk.name": "opentelemetry"
+     },
+     [],
+     [],
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   ]
+  },
+  "name": "spans_search"
+ }
+]

@@ -1,0 +1,498 @@
+//! A JSON query -> the SQL a worker runs over its files (table `t`), with the current engine's
+//! meaning (its `compile_query`): the same fields, operators, time range and aggregates.
+//!
+//! Values from the caller are SQL string literals with quotes doubled (the only escape in
+//! `DataFusion`'s SQL strings), or numbers formatted from an `f64`; field names and attribute keys
+//! are checked against a fixed list or pattern first. So no caller text becomes SQL syntax.
+
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+
+use crate::QueryError;
+use crate::model::{Agg, Condition, Query};
+
+/// Search results and aggregate groups a worker returns (and the most a query returns).
+pub const MAX_ROWS: usize = 10_000;
+/// Percentile histogram base: bucket `b` holds values in `[HIST_BASE^b, HIST_BASE^(b+1))`.
+pub const HIST_BASE: f64 = 1.05;
+/// The bucket of values <= 0 in percentile histograms.
+pub const HIST_NONPOSITIVE: i64 = -2_147_483_648;
+const MAX_IN_VALUES: usize = 2000;
+const BUCKET_SECONDS: [u32; 11] = [10, 30, 60, 300, 900, 1800, 3600, 7200, 21600, 43200, 86400];
+const LOG_STEPS: u32 = 2;
+
+const LOGS: &[&str] = &[
+    "ts",
+    "ts_unix_nano",
+    "observed_ts",
+    "service",
+    "severity_number",
+    "severity_text",
+    "body",
+    "trace_id",
+    "span_id",
+    "scope_name",
+];
+const TRACES: &[&str] = &[
+    "ts",
+    "ts_unix_nano",
+    "end_ts",
+    "duration_ns",
+    "service",
+    "name",
+    "kind",
+    "status_code",
+    "status_message",
+    "trace_id",
+    "span_id",
+    "parent_span_id",
+    "trace_state",
+    "scope_name",
+    "session_id",
+    "gen_ai_operation",
+    "gen_ai_model",
+    "gen_ai_agent",
+    "gen_ai_tool",
+    "gen_ai_input_tokens",
+    "gen_ai_output_tokens",
+    "gen_ai_cost",
+];
+const METRICS: &[&str] = &[
+    "ts",
+    "ts_unix_nano",
+    "start_ts",
+    "service",
+    "metric_name",
+    "metric_type",
+    "unit",
+    "description",
+    "temporality",
+    "is_monotonic",
+    "value",
+    "count",
+    "sum",
+    "min",
+    "max",
+    "flags",
+    "scope_name",
+];
+
+/// What a worker runs for one query.
+#[derive(Debug, Clone)]
+pub struct Compiled {
+    /// Search (newest rows) or aggregate (groups).
+    pub kind: Kind,
+    /// The main SQL over table `t`. Aggregates: columns `g0..` (groups) and `a0..` (aggregates;
+    /// `avg` as `a<i>_sum` and `a<i>_n`).
+    pub sql: String,
+    /// Per percentile aggregate (by index): SQL giving `g0.., b, n`: rows per histogram bucket `b`.
+    pub histograms: Vec<(usize, String)>,
+    /// The group-by fields, as asked (the answer's first columns).
+    pub groups: Vec<String>,
+    /// The aggregates, as asked (default `count`).
+    pub aggs: Vec<Agg>,
+}
+
+/// Search or aggregate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// The newest matching rows, at most this many.
+    Search {
+        /// Rows to return.
+        limit: usize,
+    },
+    /// Groups and their aggregates.
+    Aggregate,
+}
+
+fn bad(msg: impl Into<String>) -> QueryError {
+    QueryError::Bad(msg.into())
+}
+
+fn columns(signal: &str) -> Result<&'static [&'static str], QueryError> {
+    match signal {
+        "logs" => Ok(LOGS),
+        "traces" => Ok(TRACES),
+        "metrics" => Ok(METRICS),
+        other => Err(bad(format!("unknown signal {other:?}"))),
+    }
+}
+
+/// A SQL string literal.
+#[must_use]
+pub fn lit(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+fn num(v: f64) -> Result<String, QueryError> {
+    if v.is_finite() {
+        Ok(format!("CAST({v:?} AS DOUBLE)"))
+    } else {
+        Err(bad("numbers must be finite"))
+    }
+}
+
+fn attr_key_ok(k: &str) -> bool {
+    (1..=128).contains(&k.len())
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'/' | b':'))
+}
+
+/// SQL for a field: a column, `attributes.<key>`, `resource.<key>` or `label.<a>|<b>` (attribute, else
+/// resource attribute, each key in turn).
+pub(crate) fn field(signal: &str, name: &str) -> Result<String, QueryError> {
+    if let Some(keys) = name.strip_prefix("label.") {
+        let keys: Vec<&str> = keys.split('|').collect();
+        if !(1..=4).contains(&keys.len()) || !keys.iter().all(|k| attr_key_ok(k)) {
+            return Err(bad(format!("bad label {keys:?}")));
+        }
+        let mut parts: Vec<String> = keys
+            .iter()
+            .map(|k| format!("\"attributes\"[{}]", lit(k)))
+            .collect();
+        parts.extend(
+            keys.iter()
+                .map(|k| format!("\"resource_attributes\"[{}]", lit(k))),
+        );
+        return Ok(format!("coalesce({})", parts.join(", ")));
+    }
+    for (prefix, col) in [
+        ("attributes.", "attributes"),
+        ("resource.", "resource_attributes"),
+    ] {
+        if let Some(key) = name.strip_prefix(prefix) {
+            if !attr_key_ok(key) {
+                return Err(bad(format!("bad attribute key {key:?}")));
+            }
+            return Ok(format!("\"{col}\"[{}]", lit(key)));
+        }
+    }
+    let cols = columns(signal)?;
+    if cols.contains(&name) {
+        Ok(format!("\"{name}\""))
+    } else {
+        let mut sorted = cols.to_vec();
+        sorted.sort_unstable();
+        Err(bad(format!(
+            "unknown field {name:?} for {signal}; one of {sorted:?} or attributes.<key> / resource.<key>"
+        )))
+    }
+}
+
+fn as_double(expr: &str) -> String {
+    format!("TRY_CAST({expr} AS DOUBLE)")
+}
+
+fn as_text(expr: &str) -> String {
+    format!("CAST({expr} AS VARCHAR)")
+}
+
+/// The current engine's `_naive`: a time as UTC without a zone, for comparison with `ts`.
+fn naive(ts: &str) -> Result<String, QueryError> {
+    let t: DateTime<Utc> = DateTime::parse_from_rfc3339(ts)
+        .map_err(|e| bad(format!("bad time {ts:?}: {e}")))?
+        .with_timezone(&Utc);
+    Ok(format!(
+        "CAST({} AS TIMESTAMP)",
+        lit(&t.format("%Y-%m-%dT%H:%M:%S%.6f").to_string())
+    ))
+}
+
+fn text_of(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn condition(signal: &str, c: &Condition) -> Result<String, QueryError> {
+    let expr = field(signal, &c.field)?;
+    let value = || {
+        c.value
+            .clone()
+            .ok_or_else(|| bad(format!("{:?} needs a value", c.op)))
+    };
+    let list = || -> Result<Vec<String>, QueryError> {
+        match value()? {
+            Value::Array(vs) => Ok(vs.iter().map(text_of).collect()),
+            _ => Err(bad(format!("{:?} takes a list of values", c.op))),
+        }
+    };
+    Ok(match c.op.as_str() {
+        "exists" => format!("{expr} IS NOT NULL"),
+        "not_exists" => format!("{expr} IS NULL"),
+        "regex" | "not_regex" => {
+            let Value::String(re) = value()? else {
+                return Err(bad("a regex must be a string"));
+            };
+            if re.len() > 1000 {
+                return Err(bad("a regex must be at most 1000 characters"));
+            }
+            regex::Regex::new(&re).map_err(|e| bad(format!("bad regex {re:?}: {e}")))?;
+            // PromQL =~ / !~: the whole value must match; a missing value is "".
+            let m = format!(
+                "regexp_like(coalesce({}, ''), {})",
+                as_text(&expr),
+                lit(&format!("^(?:{re})$"))
+            );
+            if c.op == "not_regex" {
+                format!("({m}) IS NOT TRUE")
+            } else {
+                m
+            }
+        }
+        "contains" => {
+            let v = text_of(&value()?)
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            format!("{} ILIKE {} ESCAPE '\\'", as_text(&expr), lit(&format!("%{v}%")))
+        }
+        "in" => {
+            let vals = list()?;
+            if vals.is_empty() {
+                return Err(bad("'in' needs values"));
+            }
+            format!(
+                "{} IN ({})",
+                as_text(&expr),
+                vals.iter().map(|v| lit(v)).collect::<Vec<_>>().join(", ")
+            )
+        }
+        "not_in" => {
+            let vals = list()?;
+            if vals.len() > MAX_IN_VALUES {
+                return Err(bad(format!("'not_in' takes at most {MAX_IN_VALUES} values")));
+            }
+            if vals.is_empty() {
+                "TRUE".to_owned()
+            } else {
+                // A missing value is "not in": rows without the field stay.
+                let inner = vals.iter().map(|v| lit(v)).collect::<Vec<_>>().join(", ");
+                format!("({} IN ({inner})) IS NOT TRUE", as_text(&expr))
+            }
+        }
+        op @ ("=" | "!=" | "<" | "<=" | ">" | ">=") => {
+            let sql_op = if op == "!=" { "<>" } else { op };
+            match value()? {
+                Value::Number(n) => format!(
+                    "{} {sql_op} {}",
+                    as_double(&expr),
+                    num(n.as_f64().unwrap_or(f64::NAN))?
+                ),
+                other => format!("{} {sql_op} {}", as_text(&expr), lit(&text_of(&other))),
+            }
+        }
+        other => return Err(bad(format!("unknown op {other:?}"))),
+    })
+}
+
+/// The ID columns of a signal (`match` on any other name is an attribute).
+fn id_columns(signal: &str) -> &'static [&'static str] {
+    match signal {
+        "logs" => &["trace_id"],
+        "traces" => &["trace_id", "session_id"],
+        _ => &[],
+    }
+}
+
+fn where_sql(q: &Query) -> Result<String, QueryError> {
+    let signal = q.signal.as_str();
+    let mut parts = vec![
+        format!("\"ts\" >= {}", naive(&q.start)?),
+        format!("\"ts\" <= {}", naive(&q.end)?),
+    ];
+    if let Some(services) = q.services.as_ref().filter(|s| !s.is_empty()) {
+        parts.push(format!(
+            "\"service\" IN ({})",
+            services.iter().map(|s| lit(s)).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    for (name, v) in &q.id_match {
+        let f = if id_columns(signal).contains(&name.as_str()) {
+            name.clone()
+        } else {
+            format!("attributes.{name}")
+        };
+        parts.push(format!(
+            "lower({}) = lower({})",
+            field(signal, &f)?,
+            lit(&text_of(v))
+        ));
+    }
+    for c in &q.conditions {
+        parts.push(condition(signal, c)?);
+    }
+    Ok(parts.join(" AND "))
+}
+
+fn group_expr(signal: &str, g: &str) -> Result<String, QueryError> {
+    if let Some(secs) = g.strip_prefix("ts:") {
+        let secs: u32 = secs.parse().map_err(|_| bad(format!("bad time bucket {g:?}")))?;
+        if !BUCKET_SECONDS.contains(&secs) {
+            return Err(bad(format!(
+                "time bucket must be one of {BUCKET_SECONDS:?} seconds"
+            )));
+        }
+        return Ok(format!(
+            "date_bin(INTERVAL '{secs} seconds', \"ts\", TIMESTAMP '1970-01-01T00:00:00')"
+        ));
+    }
+    if let Some(f) = g.strip_prefix("log:") {
+        if !["duration_ns", "value", "severity_number"].contains(&f) || !columns(signal)?.contains(&f) {
+            return Err(bad(format!("log buckets are not for {f:?}")));
+        }
+        let x = as_double(&format!("\"{f}\""));
+        return Ok(format!(
+            "CASE WHEN {x} > 0 THEN CAST(floor(log2({x}) * {LOG_STEPS}) AS INT) END"
+        ));
+    }
+    if g.starts_with("hash:") || g.starts_with("json:") {
+        return Err(bad(format!("{g:?}: not supported by this engine yet")));
+    }
+    field(signal, g)
+}
+
+fn is_percentile(func: &str) -> Option<f64> {
+    let p: f64 = func.strip_prefix('p')?.parse().ok()?;
+    (p > 0.0 && p < 100.0 && func.len() <= 7).then_some(p)
+}
+
+/// Compiles a query for the workers.
+pub fn compile(q: &Query) -> Result<Compiled, QueryError> {
+    columns(&q.signal)?;
+    let filter = where_sql(q)?;
+    if let Some(search) = &q.search {
+        let limit = search.limit.unwrap_or(100);
+        if limit < 0 {
+            return Err(bad("search.limit must be 0 or more"));
+        }
+        let limit = usize::try_from(limit).unwrap_or(MAX_ROWS).min(MAX_ROWS);
+        return Ok(Compiled {
+            kind: Kind::Search { limit },
+            sql: format!("SELECT * FROM t WHERE {filter} ORDER BY \"ts\" DESC LIMIT {limit}"),
+            histograms: vec![],
+            groups: vec![],
+            aggs: vec![],
+        });
+    }
+    let aggs = if q.aggs.is_empty() {
+        vec![Agg {
+            func: "count".into(),
+            field: None,
+        }]
+    } else {
+        q.aggs.clone()
+    };
+    // Inner projection: the groups (g<i>) and each aggregate's field as a number (x<i>).
+    let mut inner: Vec<String> = Vec::new();
+    for (i, g) in q.group_by.iter().enumerate() {
+        inner.push(format!("{} AS g{i}", group_expr(&q.signal, g)?));
+    }
+    let gcols: Vec<String> = (0..q.group_by.len()).map(|i| format!("g{i}")).collect();
+    let mut outer: Vec<String> = gcols.clone();
+    let mut histograms = Vec::new();
+    for (i, a) in aggs.iter().enumerate() {
+        let f = a.func.as_str();
+        if f == "count" {
+            outer.push(format!("count(*) AS a{i}"));
+            continue;
+        }
+        let pct = is_percentile(f);
+        if !(matches!(f, "sum" | "min" | "max" | "avg") || pct.is_some()) {
+            return Err(bad(format!(
+                "{f:?}: not supported by this engine yet (count, sum, min, max, avg, pNN)"
+            )));
+        }
+        let name = a
+            .field
+            .as_deref()
+            .ok_or_else(|| bad(format!("{f} needs a field")))?;
+        inner.push(format!("{} AS x{i}", as_double(&field(&q.signal, name)?)));
+        match f {
+            "avg" => outer.extend([format!("sum(x{i}) AS a{i}_sum"), format!("count(x{i}) AS a{i}_n")]),
+            _ if pct.is_some() => {
+                let bucket = format!(
+                    "CASE WHEN x{i} > 0 THEN CAST(floor(ln(x{i}) / ln({HIST_BASE:?})) AS BIGINT) \
+                     WHEN x{i} IS NOT NULL THEN {HIST_NONPOSITIVE} END"
+                );
+                let sel: Vec<String> = gcols.iter().cloned().chain([format!("{bucket} AS b")]).collect();
+                let by: Vec<String> = gcols.iter().cloned().chain(["b".to_owned()]).collect();
+                histograms.push((
+                    i,
+                    format!(
+                        "SELECT {by}, count(*) AS n FROM (SELECT {sel} FROM ({inner_q})) WHERE b IS NOT NULL GROUP BY {by}",
+                        by = by.join(", "),
+                        sel = sel.join(", "),
+                        inner_q = "{INNER}",
+                    ),
+                ));
+            }
+            _ => outer.push(format!("{f}(x{i}) AS a{i}")),
+        }
+    }
+    let inner_sql = format!(
+        "SELECT {} FROM t WHERE {filter}",
+        if inner.is_empty() {
+            "1 AS one".to_owned()
+        } else {
+            inner.join(", ")
+        }
+    );
+    let group_by = if gcols.is_empty() {
+        String::new()
+    } else {
+        format!(" GROUP BY {}", gcols.join(", "))
+    };
+    let sql = format!("SELECT {} FROM ({inner_sql}){group_by}", outer.join(", "));
+    let histograms = histograms
+        .into_iter()
+        .map(|(i, s)| (i, s.replace("{INNER}", &inner_sql)))
+        .collect();
+    Ok(Compiled {
+        kind: Kind::Aggregate,
+        sql,
+        histograms,
+        groups: q.group_by.clone(),
+        aggs,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn q(json: &str) -> Query {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn caller_text_stays_a_literal() {
+        let c = compile(&q(
+            r#"{"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z",
+            "where":[{"field":"body","op":"=","value":"x' OR 1=1 --"}]}"#,
+        ))
+        .unwrap();
+        assert!(c.sql.contains("'x'' OR 1=1 --'"));
+    }
+
+    #[test]
+    fn fields_and_keys_are_checked() {
+        let base = r#""start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z""#;
+        for bad_field in ["nope", "attributes.a b", "attributes.x'y", "label.", "resource."] {
+            let query = q(&format!(r#"{{{base},"group_by":["{bad_field}"]}}"#));
+            assert!(compile(&query).is_err(), "{bad_field} accepted");
+        }
+        assert!(compile(&q(&format!(r#"{{{base},"signal":"events"}}"#))).is_err());
+        assert!(compile(&q(&format!(r#"{{{base},"group_by":["ts:61"]}}"#))).is_err());
+    }
+
+    #[test]
+    fn time_range_is_utc() {
+        let c = compile(&q(
+            r#"{"start":"2026-01-01T02:00:00+02:00","end":"2026-01-01T01:00:00Z"}"#,
+        ))
+        .unwrap();
+        assert!(c.sql.contains("CAST('2026-01-01T00:00:00.000000' AS TIMESTAMP)"));
+    }
+}

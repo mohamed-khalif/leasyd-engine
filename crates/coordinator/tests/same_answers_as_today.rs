@@ -1,0 +1,118 @@
+//! The new engine must give the current engine's answers. `tests/golden/expected.json` holds that
+//! engine's answers to `tests/golden/queries.json` over the fixture files (`make_golden.py` records
+//! them by running its own code). Each query reads its files with one worker per file, so merging
+//! partial answers is tested too.
+//!
+//! Compared: the columns exactly; the rows as a set (rows with equal sort keys may come in either
+//! order in both engines); numbers to 9 significant digits (sums of floats depend on the order they
+//! are added in). Search answers must also be newest first.
+
+use std::path::PathBuf;
+
+use leasyd_query::Query;
+use serde_json::Value;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests")
+}
+
+fn load(name: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(root().join("golden").join(name)).unwrap()).unwrap()
+}
+
+/// A value with floats rounded to 9 significant digits, as text (for set comparison).
+fn canon(v: &Value) -> Value {
+    match v {
+        Value::Number(n) if n.is_f64() => {
+            let x = n.as_f64().unwrap();
+            if x == 0.0 {
+                return Value::from(0);
+            }
+            Value::String(format!("{x:.8e}"))
+        }
+        Value::Number(n) => Value::String(format!("{:.8e}", n.as_f64().unwrap())),
+        Value::Array(a) => Value::Array(a.iter().map(canon).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), canon(v))).collect()),
+        other => other.clone(),
+    }
+}
+
+fn sorted_rows(rows: &Value) -> Vec<String> {
+    let mut out: Vec<String> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| canon(r).to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_query_gives_the_current_engines_answer() {
+    let queries = load("queries.json");
+    let expected = load("expected.json");
+    let mut failures = Vec::new();
+    for case in queries.as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let want = &expected
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .unwrap()["expected"];
+        let q: Query = serde_json::from_value(case["query"].clone()).unwrap();
+        let files: Vec<String> = case["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                root()
+                    .join("fixtures")
+                    .join(f.as_str().unwrap())
+                    .canonicalize()
+                    .unwrap()
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        let got = match leasyd_coordinator::answer(&q, &files, 1).await {
+            Ok(a) => serde_json::to_value(a).unwrap(),
+            Err(e) => {
+                failures.push(format!("{name}: error {e}"));
+                continue;
+            }
+        };
+        if got["columns"] != want["columns"] {
+            failures.push(format!(
+                "{name}: columns {} vs {}",
+                got["columns"], want["columns"]
+            ));
+            continue;
+        }
+        if sorted_rows(&got["rows"]) != sorted_rows(&want["rows"]) {
+            failures.push(format!(
+                "{name}:\n  got  {}\n  want {}",
+                canon(&got["rows"]),
+                canon(&want["rows"])
+            ));
+            continue;
+        }
+        if q.search.is_some() {
+            let ts: Vec<&str> = got["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r[0].as_str().unwrap_or(""))
+                .collect();
+            assert!(ts.windows(2).all(|w| w[0] >= w[1]), "{name}: not newest first");
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} queries differ:\n{}",
+        failures.len(),
+        queries.as_array().unwrap().len(),
+        failures.join("\n")
+    );
+}

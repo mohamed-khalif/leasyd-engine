@@ -1,0 +1,19 @@
+[package]
+name = "leasyd-query"
+description = "Leasyd's JSON queries: meaning, worker SQL and merging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono.workspace = true
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

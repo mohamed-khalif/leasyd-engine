@@ -1,0 +1,20 @@
+[package]
+name = "leasyd-worker"
+description = "Runs one query's SQL over a share of the files with DataFusion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+arrow.workspace = true
+chrono.workspace = true
+datafusion.workspace = true
+leasyd-query.workspace = true
+leasyd-schema.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

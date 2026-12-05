@@ -12,8 +12,24 @@ repository = "https://github.com/mohamed-khalif/leasyd-engine"
 
 # One version of each shared dependency for every crate. Arrow and Parquet follow DataFusion's.
 [workspace.dependencies]
+arrow = { version = "60.2.0", default-features = false }
 arrow-schema = "60.2.0"
 parquet = { version = "60.2.0", default-features = false, features = ["arrow", "zstd", "snap"] }
+# Only what the engine uses (no compressed CSV/JSON reading, no crypto or encoding functions): smaller
+# Lambdas, fewer dependencies. Parquet's own zstd and snappy come with the "parquet" feature.
+datafusion = { version = "56.0.0", default-features = false, features = [
+  "parquet", "sql", "nested_expressions", "datetime_expressions", "regex_expressions",
+  "string_expressions", "unicode_expressions", "recursive_protection",
+] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1.52", features = ["rt-multi-thread", "macros"] }
+futures = "0.3"
+leasyd-schema = { path = "crates/schema" }
+leasyd-query = { path = "crates/query" }
+leasyd-worker = { path = "crates/worker" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

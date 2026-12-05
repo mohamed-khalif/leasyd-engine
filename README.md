@@ -4,15 +4,24 @@ The data engine of [Leasyd](https://github.com/mohamed-khalif/Leasyd), being rew
 Apache DataFusion: it takes in logs, traces, metrics and profiles (OpenTelemetry), keeps them as
 Parquet on Amazon S3, and answers queries with Lambda functions that run only while a query does.
 
-**Status: early.** The design is in [docs/DESIGN.md](docs/DESIGN.md). Milestone M0 (workspace, CI and
-the table schemas, matching the current engine's files) is done; nothing runs in production.
+**Status: early.** The design is in [docs/DESIGN.md](docs/DESIGN.md). Nothing runs in production.
+
+- M0 done: workspace, CI, the table schemas (identical to the current engine's files).
+- M1 done: JSON queries (search, and group-by with count, sum, min, max, avg and percentiles) over
+  existing Parquet files, with workers and a coordinator, giving the current engine's answers on the
+  golden queries. Not yet: SQL and PromQL, metrics-only aggregates (`increase`, `buckets`, `last`),
+  `hash:`/`json:` groups, reading from S3, Lambda.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `crates/schema` | The tables and their columns, identical to the current engine's Parquet |
+| `crates/query` | JSON queries: their meaning, the SQL a worker runs, merging partial answers |
+| `crates/worker` | Runs a query's SQL over some files with DataFusion |
+| `crates/coordinator` | Fans a query out to workers and merges their answers |
 | `tests/fixtures` | Small Parquet files written by the current engine (synthetic demo data) |
+| `tests/golden` | Queries and the current engine's answers to them (`make_golden.py` records them) |
 | `docs/` | Design and decisions |
 
 More crates arrive milestone by milestone (docs/DESIGN.md section 7).

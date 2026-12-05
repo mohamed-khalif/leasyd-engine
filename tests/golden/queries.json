@@ -1,0 +1,594 @@
+[
+ {
+  "name": "logs_count_all",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
+ },
+ {
+  "name": "logs_count_by_severity",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "severity_text"
+   ]
+  }
+ },
+ {
+  "name": "logs_errors_and_warnings",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "severity_number",
+     "op": ">=",
+     "value": 13
+    }
+   ],
+   "group_by": [
+    "severity_text"
+   ]
+  }
+ },
+ {
+  "name": "logs_by_attribute",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "attributes.rum.type"
+   ]
+  }
+ },
+ {
+  "name": "logs_by_two_fields",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "attributes.url.path",
+    "severity_text"
+   ],
+   "limit": 5
+  }
+ },
+ {
+  "name": "logs_attribute_equals",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.rum.vital.name",
+     "op": "=",
+     "value": "LCP"
+    }
+   ],
+   "group_by": [
+    "attributes.rum.vital.rating"
+   ]
+  }
+ },
+ {
+  "name": "logs_attribute_not_equals",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.rum.type",
+     "op": "!=",
+     "value": "vital"
+    }
+   ],
+   "group_by": [
+    "attributes.rum.type"
+   ]
+  }
+ },
+ {
+  "name": "logs_contains_case_insensitive",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "body",
+     "op": "contains",
+     "value": "ttfb"
+    }
+   ]
+  }
+ },
+ {
+  "name": "logs_contains_wildcards_literal",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "body",
+     "op": "contains",
+     "value": "50%_x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "logs_exists",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.error.message",
+     "op": "exists"
+    }
+   ],
+   "group_by": [
+    "attributes.error.kind"
+   ]
+  }
+ },
+ {
+  "name": "logs_not_exists",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.error.message",
+     "op": "not_exists"
+    }
+   ]
+  }
+ },
+ {
+  "name": "logs_in",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.rum.vital.name",
+     "op": "in",
+     "value": [
+      "LCP",
+      "CLS"
+     ]
+    }
+   ],
+   "group_by": [
+    "attributes.rum.vital.name"
+   ]
+  }
+ },
+ {
+  "name": "logs_not_in",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.rum.vital.name",
+     "op": "not_in",
+     "value": [
+      "LCP",
+      "CLS"
+     ]
+    }
+   ],
+   "group_by": [
+    "attributes.rum.vital.name"
+   ]
+  }
+ },
+ {
+  "name": "logs_regex",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "body",
+     "op": "regex",
+     "value": "(TTFB|FCP) .*"
+    }
+   ],
+   "group_by": [
+    "attributes.rum.vital.name"
+   ]
+  }
+ },
+ {
+  "name": "logs_not_regex",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.url.path",
+     "op": "not_regex",
+     "value": "/product/.*"
+    }
+   ],
+   "group_by": [
+    "attributes.url.path"
+   ]
+  }
+ },
+ {
+  "name": "logs_numeric_attribute_aggs",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.rum.vital.name",
+     "op": "=",
+     "value": "TTFB"
+    }
+   ],
+   "aggs": [
+    {
+     "fn": "count"
+    },
+    {
+     "fn": "min",
+     "field": "attributes.rum.vital.value"
+    },
+    {
+     "fn": "max",
+     "field": "attributes.rum.vital.value"
+    },
+    {
+     "fn": "sum",
+     "field": "attributes.rum.vital.value"
+    },
+    {
+     "fn": "avg",
+     "field": "attributes.rum.vital.value"
+    }
+   ]
+  }
+ },
+ {
+  "name": "logs_percentiles",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "attributes.rum.vital.name",
+     "op": "=",
+     "value": "TTFB"
+    }
+   ],
+   "group_by": [
+    "attributes.url.path"
+   ],
+   "aggs": [
+    {
+     "fn": "p50",
+     "field": "attributes.rum.vital.value"
+    },
+    {
+     "fn": "p95",
+     "field": "attributes.rum.vital.value"
+    },
+    {
+     "fn": "count"
+    }
+   ]
+  }
+ },
+ {
+  "name": "logs_per_minute",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "ts:60"
+   ]
+  }
+ },
+ {
+  "name": "logs_order_asc_limit",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "attributes.url.path"
+   ],
+   "order": "asc",
+   "limit": 3
+  }
+ },
+ {
+  "name": "logs_time_range_narrow",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T20:01:00Z",
+   "end": "2026-01-17T20:02:00Z",
+   "group_by": [
+    "severity_text"
+   ]
+  }
+ },
+ {
+  "name": "logs_services_filter_none",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "services": [
+    "nope"
+   ]
+  }
+ },
+ {
+  "name": "logs_match_attribute",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "match": {
+    "rum.session_id": "__none__"
+   }
+  }
+ },
+ {
+  "name": "logs_search_newest",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "search": {
+    "limit": 5
+   },
+   "where": [
+    {
+     "field": "severity_text",
+     "op": "=",
+     "value": "WARN"
+    }
+   ]
+  }
+ },
+ {
+  "name": "logs_resource_attribute",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "signal": "logs",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "resource.service.name"
+   ]
+  }
+ },
+ {
+  "name": "spans_count_by_name",
+  "files": [
+   "spans.parquet",
+   "spans.parquet"
+  ],
+  "query": {
+   "signal": "traces",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "name"
+   ]
+  }
+ },
+ {
+  "name": "spans_duration_stats",
+  "files": [
+   "spans.parquet",
+   "spans.parquet"
+  ],
+  "query": {
+   "signal": "traces",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "name"
+   ],
+   "aggs": [
+    {
+     "fn": "count"
+    },
+    {
+     "fn": "avg",
+     "field": "duration_ns"
+    },
+    {
+     "fn": "p99",
+     "field": "duration_ns"
+    },
+    {
+     "fn": "max",
+     "field": "duration_ns"
+    }
+   ]
+  }
+ },
+ {
+  "name": "spans_slow",
+  "files": [
+   "spans.parquet",
+   "spans.parquet"
+  ],
+  "query": {
+   "signal": "traces",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "where": [
+    {
+     "field": "duration_ns",
+     "op": ">",
+     "value": 5000000
+    }
+   ],
+   "group_by": [
+    "attributes.rpc.method"
+   ]
+  }
+ },
+ {
+  "name": "spans_status_and_kind",
+  "files": [
+   "spans.parquet",
+   "spans.parquet"
+  ],
+  "query": {
+   "signal": "traces",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "group_by": [
+    "kind",
+    "status_code"
+   ]
+  }
+ },
+ {
+  "name": "spans_search",
+  "files": [
+   "spans.parquet",
+   "spans.parquet"
+  ],
+  "query": {
+   "signal": "traces",
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z",
+   "search": {
+    "limit": 3
+   },
+   "where": [
+    {
+     "field": "name",
+     "op": "=",
+     "value": "GetProduct"
+    }
+   ]
+  }
+ }
+]
