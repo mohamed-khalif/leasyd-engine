@@ -17,6 +17,8 @@ async fn output(q: &str) -> leasyd_worker::Output {
         min_ts: String::new(),
         max_ts: String::new(),
         range: None,
+        row_groups: None,
+        row_group_count: None,
     };
     let query: Query = serde_json::from_str(q).unwrap();
     handle(

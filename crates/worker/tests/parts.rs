@@ -54,6 +54,8 @@ fn file(path: &std::path::Path, range: Option<(u64, u64)>, size: Option<u64>) ->
         min_ts: String::new(),
         max_ts: String::new(),
         range,
+        row_groups: None,
+        row_group_count: None,
     }
 }
 

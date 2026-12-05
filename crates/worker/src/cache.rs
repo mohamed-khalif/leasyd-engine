@@ -82,6 +82,7 @@ fn key(tenant: &str, f: &FileRef, c: &Compiled) -> String {
         &f.file_path,
         &f.size_bytes.to_string(),
         &format!("{:?}", f.range),
+        &format!("{:?}/{:?}", f.row_groups, f.row_group_count),
         &c.sql,
     ] {
         h.update(part.as_bytes());
@@ -105,6 +106,7 @@ fn part(f: &FileRef) -> Part {
         path: f.file_path.clone(),
         size: f.size_bytes,
         range: f.range,
+        row_groups: f.row_groups.clone().zip(f.row_group_count),
     }
 }
 

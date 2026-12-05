@@ -30,6 +30,8 @@ fn logs(kind: &str) -> FileRef {
         min_ts: "2026-01-17T20:00:03.175602Z".into(),
         max_ts: "2026-01-17T20:02:11.970725Z".into(),
         range: None,
+        row_groups: None,
+        row_group_count: None,
     }
 }
 
@@ -42,6 +44,8 @@ fn spans() -> FileRef {
         min_ts: "2026-01-17T20:00:00.085790Z".into(),
         max_ts: "2026-01-17T20:00:55.776419Z".into(),
         range: None,
+        row_groups: None,
+        row_group_count: None,
     }
 }
 

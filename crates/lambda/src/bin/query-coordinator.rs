@@ -7,14 +7,16 @@
 //! the workers took), or `{"error": ...}` for a bad query.
 //!
 //! Files come from the current engine's index lookup function (`LOOKUP_FUNCTION`, obs-index-lookup), so
-//! both engines read exactly the same files. Workers run as `WORKER_FUNCTION` invocations.
+//! both engines read exactly the same files. Then each file's own index (`leasyd_index`, written by
+//! the indexer function into the results bucket) leaves out files and row groups that can't match.
+//! Workers run as `WORKER_FUNCTION` invocations.
 
 use std::time::Instant;
 
 use aws_sdk_lambda::primitives::Blob;
 use lambda_runtime::{Error, LambdaEvent, service_fn};
 use leasyd_coordinator::answer;
-use leasyd_lambda::{LambdaWorkers, env, results_store, valid_tenant};
+use leasyd_lambda::{LambdaWorkers, env, index_prefix, results_store, valid_tenant};
 use leasyd_query::plan::TARGET_BYTES_PER_WORKER;
 use leasyd_query::{FileRef, Query, QueryError, plan_chunks};
 use serde::Deserialize;
@@ -74,8 +76,17 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Event>) -> Result<Value, Error> {
     if let Err(QueryError::Bad(msg)) = leasyd_query::compile(&query) {
         return Ok(json!({"error": msg}));
     }
-    let files = lookup(ctx, &tenant, &query).await?;
+    let found = lookup(ctx, &tenant, &query).await?;
     let t_lookup = t0.elapsed();
+    let t_index = Instant::now();
+    let (files, pruned) = if leasyd_index::useful_for(&query) {
+        let indexes =
+            leasyd_index::load(ctx.workers.results.0.as_ref(), &index_prefix(&tenant), &found).await;
+        leasyd_index::prune(&query, found.clone(), &indexes)
+    } else {
+        (found.clone(), leasyd_index::PruneStats::default())
+    };
+    let t_index = t_index.elapsed();
     let t1 = Instant::now();
     let max = max_workers.unwrap_or(ctx.max_workers).clamp(1, ctx.max_workers);
     let workers = plan_chunks(&files, max, TARGET_BYTES_PER_WORKER).len();
@@ -96,7 +107,10 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Event>) -> Result<Value, Error> {
     let (hits, misses) = (answer.cache_hits, answer.cache_misses);
     let mut out = serde_json::to_value(answer)?;
     out["stats"] = json!({
-        "files": files.len(), "bytes": files.iter().map(|f| f.size_bytes).sum::<u64>(), "workers": workers,
+        "files": files.len(), "bytes": files.iter().map(FileRef::bytes).sum::<u64>(), "workers": workers,
+        "files_found": found.len(), "bytes_found": found.iter().map(|f| f.size_bytes).sum::<u64>(),
+        "files_indexed": pruned.indexed, "files_skipped": pruned.files_skipped,
+        "row_groups_skipped": pruned.row_groups_skipped, "index_ms": t_index.as_millis(),
         "lookup_ms": t_lookup.as_millis(), "query_ms": t1.elapsed().as_millis(),
         "total_ms": t0.elapsed().as_millis(), "engine": "rust-datafusion",
         "cache_hits": hits, "cache_misses": misses,

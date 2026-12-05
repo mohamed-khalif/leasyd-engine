@@ -118,6 +118,8 @@ async fn check_all<W: Workers>(workers: &W) {
                     min_ts: span(f.as_str().unwrap()).0.into(),
                     max_ts: span(f.as_str().unwrap()).1.into(),
                     range: None,
+                    row_groups: None,
+                    row_group_count: None,
                 }]
             })
             .collect();

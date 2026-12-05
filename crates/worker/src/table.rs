@@ -13,6 +13,7 @@ use arrow::datatypes::SchemaRef;
 use datafusion::catalog::Session;
 use datafusion::common::Result;
 use datafusion::datasource::listing::PartitionedFile;
+use datafusion::datasource::physical_plan::parquet::ParquetAccessPlan;
 use datafusion::datasource::physical_plan::{FileGroup, FileScanConfigBuilder, ParquetSource};
 use datafusion::datasource::source::DataSourceExec;
 use datafusion::datasource::{TableProvider, TableType};
@@ -35,6 +36,8 @@ pub struct Part {
     pub size: u64,
     /// Only the row groups whose middle is in `[start, end)`.
     pub range: Option<(u64, u64)>,
+    /// Only these row groups, of the file's total (the coordinator's index ruled the rest out).
+    pub row_groups: Option<(Vec<usize>, usize)>,
 }
 
 /// Where a part lives: its store's URL and its path within the store.
@@ -101,6 +104,16 @@ impl TableProvider for PartsTable {
                     i64::try_from(end).unwrap_or(i64::MAX),
                 ),
                 None => PartitionedFile::new(key, p.size),
+            };
+            let file = match &p.row_groups {
+                Some((keep, count)) => {
+                    let mut plan = ParquetAccessPlan::new_none(*count);
+                    for &g in keep.iter().filter(|g| **g < *count) {
+                        plan.scan(g);
+                    }
+                    file.with_extension(plan)
+                }
+                None => file,
             };
             by_store.entry(store).or_default().push(file);
         }

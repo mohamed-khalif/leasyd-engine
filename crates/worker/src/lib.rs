@@ -54,6 +54,7 @@ pub async fn handle(req: &Request, stores: &Stores) -> Result<Output, QueryError
             path: f.file_path.clone(),
             size: f.size_bytes,
             range: f.range,
+            row_groups: f.row_groups.clone().zip(f.row_group_count),
         })
         .collect();
     if files.is_empty() {

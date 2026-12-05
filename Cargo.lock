@@ -2503,14 +2503,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "leasyd-index"
+version = "0.1.0"
+dependencies = [
+ "arrow",
+ "bytes",
+ "futures",
+ "leasyd-query",
+ "leasyd-worker",
+ "object_store",
+ "parquet",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "zstd",
+]
+
+[[package]]
 name = "leasyd-lambda"
 version = "0.1.0"
 dependencies = [
  "aws-config",
  "aws-sdk-lambda",
  "aws-sdk-sts",
+ "bytes",
+ "futures",
  "lambda_runtime",
  "leasyd-coordinator",
+ "leasyd-index",
  "leasyd-query",
  "leasyd-worker",
  "object_store",

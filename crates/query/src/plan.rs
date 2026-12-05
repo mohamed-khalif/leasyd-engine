@@ -26,13 +26,23 @@ pub struct FileRef {
     /// Only the row groups whose middle falls in this byte range (a big file shared by workers).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<(u64, u64)>,
+    /// Only these row groups (the index ruled the others out); `row_group_count` is the file's total.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_groups: Option<Vec<usize>>,
+    /// The file's number of row groups (set with `row_groups`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_group_count: Option<usize>,
 }
 
 impl FileRef {
     /// Bytes this reference reads: its range, else the whole file.
     #[must_use]
     pub fn bytes(&self) -> u64 {
-        self.range.map_or(self.size_bytes, |(a, b)| b.saturating_sub(a))
+        let whole = self.range.map_or(self.size_bytes, |(a, b)| b.saturating_sub(a));
+        match (&self.row_groups, self.row_group_count) {
+            (Some(keep), Some(n)) if n > 0 => whole * keep.len() as u64 / n as u64,
+            _ => whole,
+        }
     }
 }
 
@@ -61,7 +71,7 @@ pub fn plan_chunks(files: &[FileRef], max_workers: usize, target_bytes: u64) -> 
     let mut pieces: Vec<FileRef> = Vec::new();
     for f in unique {
         let n = f.size_bytes.div_ceil(target);
-        if f.range.is_some() || n <= 1 {
+        if f.range.is_some() || f.row_groups.is_some() || n <= 1 {
             pieces.push(f);
             continue;
         }
@@ -100,6 +110,8 @@ mod tests {
             min_ts: String::new(),
             max_ts: String::new(),
             range: None,
+            row_groups: None,
+            row_group_count: None,
         }
     }
 

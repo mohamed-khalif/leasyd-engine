@@ -118,9 +118,14 @@ impl TenantS3 {
 
     /// Object stores for a request's buckets, reading as its tenant.
     pub async fn stores(&self, req: &Request) -> Result<Stores, QueryError> {
-        let creds = self.creds(&req.tenant).await?;
+        self.stores_for(&req.tenant, buckets(req)).await
+    }
+
+    /// Object stores for some buckets, reading as a tenant (keyed `s3://bucket`).
+    pub async fn stores_for(&self, tenant: &str, buckets: Vec<String>) -> Result<Stores, QueryError> {
+        let creds = self.creds(tenant).await?;
         let mut out: Stores = Vec::new();
-        for bucket in buckets(req) {
+        for bucket in buckets {
             let s3 = AmazonS3Builder::new()
                 .with_bucket_name(&bucket)
                 .with_region(&self.region)
@@ -145,6 +150,14 @@ pub fn results_store() -> Result<(Arc<dyn ObjectStore>, String), QueryError> {
         .build()
         .map_err(|e| QueryError::Engine(e.to_string()))?;
     Ok((Arc::new(s3), format!("s3://{bucket}")))
+}
+
+/// Where a tenant's file indexes are kept in the results bucket: `INDEX_PREFIX` (default
+/// `_engine/index`) and the tenant.
+#[must_use]
+pub fn index_prefix(tenant: &str) -> String {
+    let base = std::env::var("INDEX_PREFIX").unwrap_or_else(|_| "_engine/index".into());
+    format!("{base}/{tenant}")
 }
 
 /// A unique key for one handed-over answer.

@@ -91,7 +91,8 @@ leasyd-engine/
     schema/        the tables and columns (one place), OTLP -> Arrow conversion
     storage/       S3 access: byte-range reads, WAL and Parquet writers, S3 Express
     catalog/       which files exist, their time range and column stats
-    textindex/     full-text index per file (tantivy), keyword -> row groups
+    index/         per-file index: trigram filters for "contains", value lists for = and in,
+                   per row group (exact: never leaves out a matching row)
     compactor/     WAL -> sorted Parquet + catalog + index
     planner/       JSON query / SQL / PromQL -> tasks (parse, prune, plan)
     promql/        PromQL semantics (rate, increase, histogram_quantile, ...)
@@ -139,7 +140,7 @@ repository stays the product's home.
 | M3 | Ingest + WAL + compaction for logs | the new write path |
 | M4 | Traces, metrics, profiles; summaries | all signals |
 | M5 | PromQL | the metrics pages and alerts |
-| M6 | Text index + file-result cache | fast search, cheap repeats |
+| M6 | Text index + file-result cache (built early, before the M2 benchmark) | fast search, cheap repeats |
 | M7 | Shadow run next to today's engine (both answer, results compared) | safe to switch |
 | M8 | Switch over, remove the old engine | done |
 

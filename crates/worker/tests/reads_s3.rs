@@ -21,6 +21,8 @@ fn file(path: String, size: u64) -> FileRef {
         min_ts: String::new(),
         max_ts: String::new(),
         range: None,
+        row_groups: None,
+        row_group_count: None,
     }
 }
 
