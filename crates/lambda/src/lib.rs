@@ -16,8 +16,6 @@ use leasyd_worker::{Request, Stores};
 use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
 
-/// Largest answer a worker returns (Lambda responses are capped at 6 MB).
-pub const MAX_RESPONSE_BYTES: usize = 5_800_000;
 const SESSION: Duration = Duration::from_hours(1);
 const RENEW_BEFORE: Duration = Duration::from_mins(5);
 
@@ -137,12 +135,42 @@ impl TenantS3 {
     }
 }
 
+/// Where workers hand over answers too big for a Lambda response: `RESULTS_BUCKET` (a bucket whose
+/// lifecycle rule deletes objects after a day), read and written with the function's own role.
+/// -> (the store, its URL `s3://bucket`).
+pub fn results_store() -> Result<(Arc<dyn ObjectStore>, String), QueryError> {
+    let bucket = env("RESULTS_BUCKET")?;
+    let s3 = AmazonS3Builder::from_env()
+        .with_bucket_name(&bucket)
+        .build()
+        .map_err(|e| QueryError::Engine(e.to_string()))?;
+    Ok((Arc::new(s3), format!("s3://{bucket}")))
+}
+
+/// A unique key for one handed-over answer.
+#[must_use]
+pub fn result_key(tenant: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    format!(
+        "_engine/results/{tenant}/{}-{}-{}.json",
+        now.as_nanos(),
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 /// Workers that are invocations of the worker Lambda function.
 pub struct LambdaWorkers {
     /// The Lambda client.
     pub client: aws_sdk_lambda::Client,
     /// The worker function's name.
     pub function: String,
+    /// Where big answers are handed over (see `results_store`).
+    pub results: (Arc<dyn ObjectStore>, String),
 }
 
 impl Workers for LambdaWorkers {
@@ -168,7 +196,10 @@ impl Workers for LambdaWorkers {
         if let Some(msg) = v.get("error").and_then(|m| m.as_str()) {
             return Err(QueryError::Bad(msg.to_owned()));
         }
-        serde_json::from_value(v).map_err(|e| QueryError::Engine(e.to_string()))
+        let reply: leasyd_worker::Reply =
+            serde_json::from_value(v).map_err(|e| QueryError::Engine(e.to_string()))?;
+        let reply = reply.resolve(self.results.0.as_ref(), &self.results.1).await?;
+        Ok(reply.to_output()?.to_partial())
     }
 }
 

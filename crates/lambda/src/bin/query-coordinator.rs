@@ -14,7 +14,7 @@ use std::time::Instant;
 use aws_sdk_lambda::primitives::Blob;
 use lambda_runtime::{Error, LambdaEvent, service_fn};
 use leasyd_coordinator::answer;
-use leasyd_lambda::{LambdaWorkers, env, valid_tenant};
+use leasyd_lambda::{LambdaWorkers, env, results_store, valid_tenant};
 use leasyd_query::plan::TARGET_BYTES_PER_WORKER;
 use leasyd_query::{FileRef, Query, QueryError, plan_chunks};
 use serde::Deserialize;
@@ -108,6 +108,7 @@ async fn main() -> Result<(), Error> {
         workers: LambdaWorkers {
             client: aws_sdk_lambda::Client::new(&config),
             function: env("WORKER_FUNCTION")?,
+            results: results_store()?,
         },
         lookup: env("LOOKUP_FUNCTION")?,
         max_workers: env("MAX_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(64),

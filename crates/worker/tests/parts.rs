@@ -74,7 +74,7 @@ async fn count(files: Vec<FileRef>) -> i64 {
     )
     .await
     .unwrap();
-    p.rows.iter().map(|r| r[0].as_i64().unwrap()).sum()
+    p.to_partial().rows.iter().map(|r| r[0].as_i64().unwrap()).sum()
 }
 
 #[tokio::test]
@@ -133,7 +133,7 @@ async fn an_older_file_without_new_columns_reads_them_as_null() {
     .await
     .unwrap();
     assert_eq!(
-        p.rows,
+        p.to_partial().rows,
         vec![vec![serde_json::Value::Null, serde_json::json!(107)]]
     );
 }

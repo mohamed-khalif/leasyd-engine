@@ -12,7 +12,8 @@ repository = "https://github.com/mohamed-khalif/leasyd-engine"
 
 # One version of each shared dependency for every crate. Arrow and Parquet follow DataFusion's.
 [workspace.dependencies]
-arrow = { version = "60.2.0", default-features = false }
+arrow = { version = "60.2.0", default-features = false, features = ["ipc", "ipc_compression"] }
+base64 = "0.23.1"
 arrow-schema = "60.2.0"
 parquet = { version = "60.2.0", default-features = false, features = ["arrow", "zstd", "snap"] }
 # Only what the engine uses (no compressed CSV/JSON reading, no crypto or encoding functions): smaller
@@ -51,6 +52,14 @@ all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
+
+# Debug builds: no debug info for dependencies (DataFusion and the AWS SDK with full debug info take tens
+# of GB), line tables for our own crates (readable backtraces).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # Small, fast-starting Lambda binaries (docs/DESIGN.md section 5).
 [profile.lambda]

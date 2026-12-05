@@ -23,7 +23,9 @@ pub struct LocalWorkers {
 
 impl Workers for LocalWorkers {
     async fn run(&self, req: Request) -> Result<Partial, QueryError> {
-        leasyd_worker::handle(&req, &self.stores).await
+        leasyd_worker::handle(&req, &self.stores)
+            .await
+            .map(|o| o.to_partial())
     }
 }
 

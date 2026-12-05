@@ -65,6 +65,7 @@ async fn s3_and_local_files_give_the_same_answer() {
     )
     .await
     .unwrap();
+    let (over_s3, on_disk) = (over_s3.to_partial(), on_disk.to_partial());
     assert!(!over_s3.rows.is_empty());
     let sorted = |mut r: Vec<Vec<serde_json::Value>>| {
         r.sort_by_key(|x| serde_json::to_string(x).unwrap());
@@ -88,5 +89,5 @@ async fn no_parquet_files_is_an_empty_answer() {
     )
     .await
     .unwrap();
-    assert!(out.rows.is_empty());
+    assert!(out.to_partial().rows.is_empty());
 }

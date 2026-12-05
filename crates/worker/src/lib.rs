@@ -11,14 +11,16 @@
 
 pub mod json;
 pub mod table;
+pub mod wire;
 
 use std::sync::Arc;
 
 use datafusion::prelude::{SessionConfig, SessionContext};
 use leasyd_query::compile::MAX_ROWS;
-use leasyd_query::{Compiled, Partial, QueryError};
+use leasyd_query::{Compiled, QueryError};
 use leasyd_schema::Signal;
 pub use table::Part;
+pub use wire::{Output, Reply};
 
 /// Object stores by URL (`s3://bucket`), for files that aren't local.
 pub type Stores = Vec<(String, Arc<dyn object_store::ObjectStore>)>;
@@ -36,7 +38,7 @@ pub struct Request {
 
 /// Handles a worker request: compiles the query and runs it over the request's Parquet files.
 /// (Fast-lane entries that point at raw JSON instead of Parquet are not read yet.)
-pub async fn handle(req: &Request, stores: &Stores) -> Result<Partial, QueryError> {
+pub async fn handle(req: &Request, stores: &Stores) -> Result<Output, QueryError> {
     let signal = Signal::from_name(&req.query.signal)
         .ok_or_else(|| QueryError::Bad(format!("unknown signal {:?}", req.query.signal)))?;
     let files: Vec<Part> = req
@@ -54,7 +56,13 @@ pub async fn handle(req: &Request, stores: &Stores) -> Result<Partial, QueryErro
         })
         .collect();
     if files.is_empty() {
-        return Ok(Partial::default());
+        let empty = Arc::new(arrow::datatypes::Schema::empty());
+        return Ok(Output {
+            schema: empty,
+            main: vec![],
+            histograms: vec![],
+            truncated: false,
+        });
     }
     run(
         &Task {
@@ -83,7 +91,7 @@ fn engine(e: impl std::fmt::Display) -> QueryError {
 }
 
 /// Runs a task.
-pub async fn run(task: &Task, stores: &Stores) -> Result<Partial, QueryError> {
+pub async fn run(task: &Task, stores: &Stores) -> Result<Output, QueryError> {
     let config = SessionConfig::new().with_target_partitions(4);
     let ctx = SessionContext::new_with_config(config);
     for (base, store) in stores {
@@ -93,31 +101,32 @@ pub async fn run(task: &Task, stores: &Stores) -> Result<Partial, QueryError> {
     ctx.register_table("t", Arc::new(table)).map_err(engine)?;
 
     let df = ctx.sql(&task.compiled.sql).await.map_err(engine)?;
-    let columns: Vec<String> = df.schema().fields().iter().map(|f| f.name().clone()).collect();
-    let mut rows = json::rows(
-        &df.limit(0, Some(MAX_ROWS + 1))
-            .map_err(engine)?
-            .collect()
-            .await
-            .map_err(engine)?,
-    );
-    let truncated = rows.len() > MAX_ROWS;
-    rows.truncate(MAX_ROWS);
+    let schema: arrow::datatypes::SchemaRef = Arc::new(df.schema().as_arrow().clone());
+    let mut main = df
+        .limit(0, Some(MAX_ROWS + 1))
+        .map_err(engine)?
+        .collect()
+        .await
+        .map_err(engine)?;
+    let rows: usize = main.iter().map(arrow::array::RecordBatch::num_rows).sum();
+    let truncated = rows > MAX_ROWS;
+    if truncated {
+        main = vec![
+            arrow::compute::concat_batches(&schema, &main)
+                .map_err(engine)?
+                .slice(0, MAX_ROWS),
+        ];
+    }
 
     let mut histograms = Vec::new();
     for (i, sql) in &task.compiled.histograms {
-        let batches = ctx
-            .sql(sql)
-            .await
-            .map_err(engine)?
-            .collect()
-            .await
-            .map_err(engine)?;
-        histograms.push((*i, json::rows(&batches)));
+        let df = ctx.sql(sql).await.map_err(engine)?;
+        let hs: arrow::datatypes::SchemaRef = Arc::new(df.schema().as_arrow().clone());
+        histograms.push((*i, hs, df.collect().await.map_err(engine)?));
     }
-    Ok(Partial {
-        columns,
-        rows,
+    Ok(Output {
+        schema,
+        main,
         histograms,
         truncated,
     })
