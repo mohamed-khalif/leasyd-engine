@@ -161,4 +161,4 @@ Rough time: M0-M2 about 3-4 weeks, the rest about 2 months.
 1. Scope: data engine only (this document) — **confirmed by the owner on 2026-12-05**.
 2. Licence: **none for now** (all rights reserved; the code is visible but not licensed for reuse) — **owner, 2026-12-05**.
 3. Write path: **WAL files straight to S3** (no per-tenant Firehose streams) — **owner, 2026-12-05**.
-4. Compaction on Lambda only (simplest) or Lambda + Spot (cheaper at volume).
+4. Compaction: **Lambda only for now** (the same code can run on Spot later) — **owner, 2026-12-05**.
