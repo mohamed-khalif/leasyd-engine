@@ -68,7 +68,7 @@ Not goals (for now)
    converts OTLP to Arrow with the **same columns as today's Parquet**.
 2. It writes one WAL file per batch to `s3://.../wal/tenant=T/signal/...` and answers 200 only after S3
    has it (durable). This replaces the per-tenant Firehose streams (cheaper at volume, and no stream to
-   create per tenant). *Decision to confirm: see section 9.*
+   create per tenant). Decided by the owner (section 9).
 3. Compaction merges WAL files into sorted Parquet per (tenant, signal, service, hour), writes the
    catalog entry, column stats and the text index, then deletes the WAL files it consumed.
 4. Very recent data (not compacted yet) is queried straight from the WAL files, as the "fast lane"
@@ -160,5 +160,5 @@ Rough time: M0-M2 about 3-4 weeks, the rest about 2 months.
 
 1. Scope: data engine only (this document) — **confirmed by the owner on 2026-12-05**.
 2. Licence: **none for now** (all rights reserved; the code is visible but not licensed for reuse) — **owner, 2026-12-05**.
-3. Write path: WAL files on S3 (recommended) or keep the per-tenant Firehose streams.
+3. Write path: **WAL files straight to S3** (no per-tenant Firehose streams) — **owner, 2026-12-05**.
 4. Compaction on Lambda only (simplest) or Lambda + Spot (cheaper at volume).
