@@ -199,7 +199,9 @@ impl Workers for LambdaWorkers {
         let reply: leasyd_worker::Reply =
             serde_json::from_value(v).map_err(|e| QueryError::Engine(e.to_string()))?;
         let reply = reply.resolve(self.results.0.as_ref(), &self.results.1).await?;
-        Ok(reply.to_output()?.to_partial())
+        let mut partial = reply.to_output()?.to_partial();
+        (partial.cache_hits, partial.cache_misses) = (reply.cache_hits, reply.cache_misses);
+        Ok(partial)
     }
 }
 

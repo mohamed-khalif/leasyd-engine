@@ -21,6 +21,12 @@ pub struct Partial {
     pub histograms: Vec<(usize, Vec<Vec<Value>>)>,
     /// The worker had more rows than it may return.
     pub truncated: bool,
+    /// Files answered from the result cache.
+    #[serde(default)]
+    pub cache_hits: usize,
+    /// Files worked out (then kept in the cache).
+    #[serde(default)]
+    pub cache_misses: usize,
 }
 
 /// The query's answer, as the API returns it.
@@ -33,6 +39,12 @@ pub struct Answer {
     /// A worker had more groups than it may return, so counts may be partial.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+    /// Files answered from the result cache (all workers).
+    #[serde(skip)]
+    pub cache_hits: usize,
+    /// Files worked out by the workers (all workers).
+    #[serde(skip)]
+    pub cache_misses: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +101,13 @@ pub fn percentile(hist: &BTreeMap<i64, i64>, p: f64) -> Option<f64> {
 /// Merges partial answers (in the order of the workers' files).
 #[must_use]
 pub fn merge(q: &Query, c: &Compiled, partials: &[Partial]) -> Answer {
+    let mut answer = merge_rows(q, c, partials);
+    answer.cache_hits = partials.iter().map(|p| p.cache_hits).sum();
+    answer.cache_misses = partials.iter().map(|p| p.cache_misses).sum();
+    answer
+}
+
+fn merge_rows(q: &Query, c: &Compiled, partials: &[Partial]) -> Answer {
     if let Kind::Search { limit } = c.kind {
         return merge_search(partials, limit);
     }
@@ -106,6 +125,8 @@ pub fn merge(q: &Query, c: &Compiled, partials: &[Partial]) -> Answer {
         columns,
         rows,
         truncated: partials.iter().any(|p| p.truncated),
+        cache_hits: 0,
+        cache_misses: 0,
     }
 }
 
@@ -144,6 +165,8 @@ fn merge_search(partials: &[Partial], limit: usize) -> Answer {
         columns,
         rows,
         truncated: false,
+        cache_hits: 0,
+        cache_misses: 0,
     }
 }
 

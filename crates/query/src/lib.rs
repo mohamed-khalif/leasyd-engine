@@ -7,7 +7,7 @@ pub mod merge;
 pub mod model;
 pub mod plan;
 
-pub use compile::{Compiled, Kind, compile};
+pub use compile::{Compiled, Kind, compile, compile_inside_range};
 pub use merge::{Answer, Partial, merge};
 pub use model::Query;
 pub use plan::{FileRef, plan_chunks};

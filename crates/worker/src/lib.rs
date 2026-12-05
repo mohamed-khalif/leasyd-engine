@@ -9,6 +9,7 @@
 //! one made with the tenant's read-only credentials, so IAM refuses any other tenant's objects).
 //! Local paths need none. Tests use an in-memory store.
 
+pub mod cache;
 pub mod json;
 pub mod table;
 pub mod wire;
@@ -73,6 +74,17 @@ pub async fn handle(req: &Request, stores: &Stores) -> Result<Output, QueryError
         stores,
     )
     .await
+}
+
+/// An answer with no columns and no rows (a worker with nothing to read).
+#[must_use]
+pub fn empty_output() -> Output {
+    Output {
+        schema: Arc::new(arrow::datatypes::Schema::empty()),
+        main: vec![],
+        histograms: vec![],
+        truncated: false,
+    }
 }
 
 /// One worker's job: a compiled query over some files of one table.

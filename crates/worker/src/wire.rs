@@ -43,6 +43,12 @@ pub struct Reply {
     /// The worker had more rows than it may return.
     #[serde(default)]
     pub truncated: bool,
+    /// Files answered from the result cache.
+    #[serde(default)]
+    pub cache_hits: usize,
+    /// Files worked out.
+    #[serde(default)]
+    pub cache_misses: usize,
     /// Where the whole reply is stored instead (`s3://bucket/key`), when it was too big to return.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
@@ -87,6 +93,7 @@ impl Output {
                 .map(|(i, _, b)| (*i, crate::json::rows(b)))
                 .collect(),
             truncated: self.truncated,
+            ..Partial::default()
         }
     }
 
@@ -100,7 +107,7 @@ impl Output {
                 .map(|(i, s, b)| Ok((*i, ipc(s, b)?)))
                 .collect::<Result<_, QueryError>>()?,
             truncated: self.truncated,
-            location: None,
+            ..Reply::default()
         })
     }
 }

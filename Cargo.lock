@@ -2497,6 +2497,7 @@ dependencies = [
  "futures",
  "leasyd-query",
  "leasyd-worker",
+ "object_store",
  "serde_json",
  "tokio",
 ]
@@ -2546,12 +2547,14 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "datafusion",
+ "futures",
  "leasyd-query",
  "leasyd-schema",
  "object_store",
  "parquet",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "url",
 ]

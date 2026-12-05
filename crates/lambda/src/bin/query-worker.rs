@@ -1,6 +1,7 @@
 //! The query worker Lambda: `leasyd_worker::Request` in, `leasyd_worker::Reply` out (Arrow IPC inline,
 //! or the S3 location of an answer too big for a Lambda response), or `{"error": ...}` for a bad
-//! query. Reads S3 as the request's tenant.
+//! query. Reads S3 as the request's tenant; keeps and reuses each compacted file's answer (the
+//! per-file result cache, `leasyd_worker::cache`).
 
 use std::sync::Arc;
 
@@ -8,23 +9,34 @@ use lambda_runtime::{Error, LambdaEvent, service_fn};
 use leasyd_lambda::{TenantS3, result_key, results_store, valid_tenant};
 use leasyd_query::QueryError;
 use leasyd_worker::Request;
+use leasyd_worker::cache::{StoreCache, handle_cached};
 use object_store::ObjectStore;
 use serde_json::{Value, json};
 
 type Results = (Arc<dyn ObjectStore>, String);
 
-async fn handle(s3: &TenantS3, results: &Results, event: LambdaEvent<Request>) -> Result<Value, Error> {
+async fn handle(
+    s3: &TenantS3,
+    results: &Results,
+    cache: &StoreCache,
+    event: LambdaEvent<Request>,
+) -> Result<Value, Error> {
     let req = event.payload;
     if !valid_tenant(&req.tenant) {
         return Ok(json!({"error": "bad tenant"}));
     }
     let stores = s3.stores(&req).await?;
-    match leasyd_worker::handle(&req, &stores).await {
-        Ok(output) => {
+    match handle_cached(&req, &stores, cache).await {
+        Ok((output, stats)) => {
             let reply = output
                 .to_reply()?
                 .fit(results.0.as_ref(), &results.1, &result_key(&req.tenant))
                 .await?;
+            let reply = leasyd_worker::Reply {
+                cache_hits: stats.hits,
+                cache_misses: stats.misses,
+                ..reply
+            };
             Ok(serde_json::to_value(reply)?)
         }
         Err(QueryError::Bad(msg)) => Ok(json!({"error": msg})),
@@ -36,9 +48,14 @@ async fn handle(s3: &TenantS3, results: &Results, event: LambdaEvent<Request>) -
 async fn main() -> Result<(), Error> {
     let s3 = Arc::new(TenantS3::from_env().await?);
     let results = Arc::new(results_store()?);
+    // The per-file result cache, in the results bucket (its lifecycle rule expires entries).
+    let cache = Arc::new(StoreCache {
+        store: Arc::clone(&results.0),
+        prefix: std::env::var("CACHE_PREFIX").unwrap_or_else(|_| "_engine/cache".into()),
+    });
     lambda_runtime::run(service_fn(move |e| {
-        let (s3, results) = (Arc::clone(&s3), Arc::clone(&results));
-        async move { handle(&s3, &results, e).await }
+        let (s3, results, cache) = (Arc::clone(&s3), Arc::clone(&results), Arc::clone(&cache));
+        async move { handle(&s3, &results, &cache, e).await }
     }))
     .await
 }

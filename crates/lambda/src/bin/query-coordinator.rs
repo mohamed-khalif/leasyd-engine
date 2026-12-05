@@ -88,15 +88,18 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Event>) -> Result<Value, Error> {
         &ctx.workers,
     )
     .await;
-    let mut out = match result {
-        Ok(a) => serde_json::to_value(a)?,
+    let answer = match result {
+        Ok(a) => a,
         Err(QueryError::Bad(msg)) => return Ok(json!({"error": msg})),
         Err(e) => return Err(e.into()),
     };
+    let (hits, misses) = (answer.cache_hits, answer.cache_misses);
+    let mut out = serde_json::to_value(answer)?;
     out["stats"] = json!({
         "files": files.len(), "bytes": files.iter().map(|f| f.size_bytes).sum::<u64>(), "workers": workers,
         "lookup_ms": t_lookup.as_millis(), "query_ms": t1.elapsed().as_millis(),
         "total_ms": t0.elapsed().as_millis(), "engine": "rust-datafusion",
+        "cache_hits": hits, "cache_misses": misses,
     });
     Ok(out)
 }

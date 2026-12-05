@@ -296,12 +296,17 @@ fn id_columns(signal: &str) -> &'static [&'static str] {
     }
 }
 
-fn where_sql(q: &Query) -> Result<String, QueryError> {
+fn where_sql(q: &Query, with_time: bool) -> Result<String, QueryError> {
     let signal = q.signal.as_str();
-    let mut parts = vec![
-        format!("\"ts\" >= {}", naive(&q.start)?),
-        format!("\"ts\" <= {}", naive(&q.end)?),
-    ];
+    // The range is always checked (a bad time is the caller's error), but left out of the SQL for a
+    // file wholly inside it: there it filters nothing, and without it the file's answer doesn't depend
+    // on the range, so a sliding window (a dashboard) reuses cached answers.
+    let (start, end) = (naive(&q.start)?, naive(&q.end)?);
+    let mut parts = if with_time {
+        vec![format!("\"ts\" >= {start}"), format!("\"ts\" <= {end}")]
+    } else {
+        vec!["TRUE".to_owned()]
+    };
     if let Some(services) = q.services.as_ref().filter(|s| !s.is_empty()) {
         parts.push(format!(
             "\"service\" IN ({})",
@@ -360,8 +365,18 @@ fn is_percentile(func: &str) -> Option<f64> {
 
 /// Compiles a query for the workers.
 pub fn compile(q: &Query) -> Result<Compiled, QueryError> {
+    compile_for(q, true)
+}
+
+/// Compiles a query for files that lie wholly inside its time range: the same, without the time
+/// condition (see `where_sql`).
+pub fn compile_inside_range(q: &Query) -> Result<Compiled, QueryError> {
+    compile_for(q, false)
+}
+
+fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
     columns(&q.signal)?;
-    let filter = where_sql(q)?;
+    let filter = where_sql(q, with_time)?;
     if let Some(search) = &q.search {
         let limit = search.limit.unwrap_or(100);
         if limit < 0 {
@@ -485,6 +500,23 @@ mod tests {
         }
         assert!(compile(&q(&format!(r#"{{{base},"signal":"events"}}"#))).is_err());
         assert!(compile(&q(&format!(r#"{{{base},"group_by":["ts:61"]}}"#))).is_err());
+    }
+
+    #[test]
+    fn inside_the_range_the_time_condition_is_left_out() {
+        let query =
+            q(r#"{"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z","group_by":["service"]}"#);
+        assert!(compile(&query).unwrap().sql.contains("\"ts\" >="));
+        let inside = compile_inside_range(&query).unwrap();
+        assert!(!inside.sql.contains("\"ts\" >="));
+        let later =
+            q(r#"{"start":"2026-01-01T00:05:00Z","end":"2026-01-02T00:05:00Z","group_by":["service"]}"#);
+        assert_eq!(
+            compile_inside_range(&later).unwrap().sql,
+            inside.sql,
+            "same SQL whatever the range"
+        );
+        assert!(compile_inside_range(&q(r#"{"start":"nope","end":"2026-01-02T00:00:00Z"}"#)).is_err());
     }
 
     #[test]

@@ -14,6 +14,7 @@ leasyd-query.workspace = true
 leasyd-worker.workspace = true
 
 [dev-dependencies]
+object_store.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

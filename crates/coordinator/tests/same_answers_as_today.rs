@@ -6,12 +6,39 @@
 //! Compared: the columns exactly; the rows as a set (rows with equal sort keys may come in either
 //! order in both engines); numbers to 9 significant digits (sums of floats depend on the order they
 //! are added in). Search answers must also be newest first.
+//!
+//! Run three times: without the result cache, with it while empty (every file worked out and kept),
+//! and with it full (every file's answer read back), which must all give the same answers.
 
 use std::path::PathBuf;
 
-use leasyd_coordinator::{LocalWorkers, answer_chunks};
-use leasyd_query::{FileRef, Query};
+use std::sync::Arc;
+
+use leasyd_coordinator::{LocalWorkers, Workers, answer_chunks};
+use leasyd_query::{FileRef, Partial, Query, QueryError};
+use leasyd_worker::Request;
+use leasyd_worker::cache::{StoreCache, handle_cached};
 use serde_json::Value;
+
+/// Workers in this process using a result cache.
+struct Cached(StoreCache);
+
+impl Workers for Cached {
+    async fn run(&self, req: Request) -> Result<Partial, QueryError> {
+        handle_cached(&req, &Vec::new(), &self.0)
+            .await
+            .map(|(o, _)| o.to_partial())
+    }
+}
+
+/// The fixtures' time spans, as the index lookup would give them.
+fn span(file: &str) -> (&'static str, &'static str) {
+    match file {
+        "logs.parquet" => ("2026-01-17T20:00:03.175602Z", "2026-01-17T20:02:11.970725Z"),
+        "spans.parquet" => ("2026-01-17T20:00:00.085790Z", "2026-01-17T20:00:55.776419Z"),
+        _ => ("", ""),
+    }
+}
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests")
@@ -51,6 +78,16 @@ fn sorted_rows(rows: &Value) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_query_gives_the_current_engines_answer() {
+    check_all(&LocalWorkers::default()).await;
+    let cache = Cached(StoreCache {
+        store: Arc::new(object_store::memory::InMemory::new()),
+        prefix: "c".into(),
+    });
+    check_all(&cache).await; // empty: every file worked out and kept
+    check_all(&cache).await; // full: every file's answer read back
+}
+
+async fn check_all<W: Workers>(workers: &W) {
     let queries = load("queries.json");
     let expected = load("expected.json");
     let mut failures = Vec::new();
@@ -78,13 +115,13 @@ async fn every_query_gives_the_current_engines_answer() {
                     size_bytes: std::fs::metadata(&path).unwrap().len(),
                     file_path: path.display().to_string(),
                     kind: "parquet".into(),
-                    min_ts: String::new(),
-                    max_ts: String::new(),
+                    min_ts: span(f.as_str().unwrap()).0.into(),
+                    max_ts: span(f.as_str().unwrap()).1.into(),
                     range: None,
                 }]
             })
             .collect();
-        let got = match answer_chunks("acme", &q, chunks, &LocalWorkers::default()).await {
+        let got = match answer_chunks("acme", &q, chunks, workers).await {
             Ok(a) => serde_json::to_value(a).unwrap(),
             Err(e) => {
                 failures.push(format!("{name}: error {e}"));
