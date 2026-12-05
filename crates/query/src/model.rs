@@ -13,11 +13,11 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// One JSON query.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Query {
     /// `logs` (default), `traces` or `metrics`.
     #[serde(default = "logs")]
@@ -60,7 +60,7 @@ fn logs() -> String {
 }
 
 /// A condition on one field.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Condition {
     /// A column, `attributes.<key>`, `resource.<key>` or `label.<key>[|<key>...]`.
     pub field: String,
@@ -77,7 +77,7 @@ fn eq() -> String {
 }
 
 /// An aggregate.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Agg {
     /// `count sum min max avg last` or a percentile `pNN`.
     #[serde(rename = "fn")]
@@ -88,7 +88,7 @@ pub struct Agg {
 }
 
 /// Search mode.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Search {
     /// How many rows (default 100, at most 10,000).
     #[serde(default)]

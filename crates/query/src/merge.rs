@@ -4,14 +4,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::compile::{Compiled, HIST_BASE, HIST_NONPOSITIVE, Kind, MAX_ROWS};
 use crate::model::Query;
 
-/// One worker's answer to its share of the files.
-#[derive(Debug, Clone, Default)]
+/// One worker's answer to its share of the files (what a worker Lambda returns, as JSON).
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Partial {
     /// Column names of `rows`.
     pub columns: Vec<String>,

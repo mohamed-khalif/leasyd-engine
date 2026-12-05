@@ -1,0 +1,25 @@
+[package]
+name = "leasyd-lambda"
+description = "The engine's Lambda functions: thin wrappers, no query logic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+aws-config.workspace = true
+aws-sdk-lambda.workspace = true
+aws-sdk-sts.workspace = true
+lambda_runtime.workspace = true
+leasyd-coordinator.workspace = true
+leasyd-query.workspace = true
+leasyd-worker.workspace = true
+object_store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

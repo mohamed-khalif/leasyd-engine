@@ -27,6 +27,17 @@ serde_json = "1"
 thiserror = "2"
 tokio = { version = "1.52", features = ["rt-multi-thread", "macros"] }
 futures = "0.3"
+async-trait = "0.1"
+# DataFusion's version; "aws" for S3 (rustls, no OpenSSL).
+object_store = { version = "0.14.2", default-features = false, features = ["aws"] }
+url = "2"
+lambda_runtime = "1.5.0"
+# The SDK's current HTTP client only: its default features also pull in the legacy client, built on
+# an old rustls with known certificate-checking advisories (RUSTSEC-2026-0098, -0099).
+aws-config = { version = "1.13.4", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
+aws-sdk-lambda = { version = "1.163.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sts = { version = "1.130.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+leasyd-coordinator = { path = "crates/coordinator" }
 leasyd-schema = { path = "crates/schema" }
 leasyd-query = { path = "crates/query" }
 leasyd-worker = { path = "crates/worker" }

@@ -9,7 +9,8 @@
 
 use std::path::PathBuf;
 
-use leasyd_query::Query;
+use leasyd_coordinator::{LocalWorkers, answer_chunks};
+use leasyd_query::{FileRef, Query};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -62,21 +63,28 @@ async fn every_query_gives_the_current_engines_answer() {
             .find(|e| e["name"] == name)
             .unwrap()["expected"];
         let q: Query = serde_json::from_value(case["query"].clone()).unwrap();
-        let files: Vec<String> = case["files"]
+        // One worker per listed file (the same file twice, so merging is tested too).
+        let chunks: Vec<Vec<FileRef>> = case["files"]
             .as_array()
             .unwrap()
             .iter()
             .map(|f| {
-                root()
+                let path = root()
                     .join("fixtures")
                     .join(f.as_str().unwrap())
                     .canonicalize()
-                    .unwrap()
-                    .display()
-                    .to_string()
+                    .unwrap();
+                vec![FileRef {
+                    size_bytes: std::fs::metadata(&path).unwrap().len(),
+                    file_path: path.display().to_string(),
+                    kind: "parquet".into(),
+                    min_ts: String::new(),
+                    max_ts: String::new(),
+                    range: None,
+                }]
             })
             .collect();
-        let got = match leasyd_coordinator::answer(&q, &files, 1).await {
+        let got = match answer_chunks("acme", &q, chunks, &LocalWorkers::default()).await {
             Ok(a) => serde_json::to_value(a).unwrap(),
             Err(e) => {
                 failures.push(format!("{name}: error {e}"));
