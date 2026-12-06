@@ -99,6 +99,13 @@ gave the same files and counts. Warm, inside the function: 7 days of files 8 ms 
 over 7 days 72 ms (205), one hour 8 ms (67). Queries through `obs-query` checked after the switch.
 Rollback: `infra/deploy-phase3.sh` without `ENGINE=rust`.
 
+Steps 2 and 3 are deployed: the compaction dispatcher and workers run Rust since 2026-12-06 19:51
+(`infra/deploy-phase2.sh` with `ENGINE=rust`; the summaries backfill stays on the Python worker as
+`obs-summaries-backfill`). The first hour compacted by Rust: 3 workers, no errors, the same rows as
+Python's previous hour (480 spans, 240 logs, 480 metric points; `svc_1m` 60 rows, 240 requests), the
+fast lane's entries and the raw files gone; 36-39 MB per worker (Python 271-337 MB), 26 MB for the
+dispatcher (142 MB). Rollback: `infra/deploy-phase2.sh` without `ENGINE=rust`.
+
 The fast lane and the day sealer run Rust since 2026-12-06 18:57 (`infra/deploy-phase2.sh` with
 `ENGINE=rust RUST_FUNCTIONS="obs-recent-indexer obs-day-sealer"`). Checked in production: new raw files
 indexed and queried (median 96 ms, 35 MB; Python 256 ms, 236 MB); the Python compaction of the next
