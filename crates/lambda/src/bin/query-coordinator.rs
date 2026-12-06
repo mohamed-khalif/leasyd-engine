@@ -67,13 +67,37 @@ async fn lookup(ctx: &Ctx, tenant: &str, q: &Query) -> Result<Vec<FileRef>, Erro
     Ok(serde_json::from_slice::<Lookup>(bytes)?.files)
 }
 
-async fn handle(ctx: &Ctx, event: LambdaEvent<Event>) -> Result<Value, Error> {
+/// Keeps containers warm (`{"warm": n}`, from a schedule): this one, and `n` workers at once (each
+/// holds its call briefly, so the calls land on `n` separate containers).
+async fn warm(ctx: &Ctx, n: usize) -> Value {
+    let t0 = Instant::now();
+    let n = n.min(ctx.max_workers);
+    let calls = (0..n).map(|_| {
+        ctx.workers
+            .client
+            .invoke()
+            .function_name(&ctx.workers.function)
+            .payload(Blob::new(br#"{"warm": true}"#.to_vec()))
+            .send()
+    });
+    let ok = futures::future::join_all(calls)
+        .await
+        .iter()
+        .filter(|r| r.is_ok())
+        .count();
+    json!({"warmed": ok, "ms": t0.elapsed().as_millis()})
+}
+
+async fn handle(ctx: &Ctx, event: LambdaEvent<Value>) -> Result<Value, Error> {
+    if let Some(n) = event.payload.get("warm") {
+        return Ok(warm(ctx, usize::try_from(n.as_u64().unwrap_or(0)).unwrap_or(0)).await);
+    }
     let t0 = Instant::now();
     let Event {
         tenant,
         query,
         max_workers,
-    } = event.payload;
+    } = serde_json::from_value(event.payload)?;
     if !valid_tenant(&tenant) {
         return Ok(json!({"error": "bad tenant"}));
     }

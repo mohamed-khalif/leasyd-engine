@@ -27,6 +27,13 @@ Parameters:
   MaxWorkers:
     Type: Number
     Default: 64
+  WarmWorkers:
+    Type: Number
+    Default: 8
+    Description: Workers kept warm by the warm-up schedule (0 turns the schedule off).
+
+Conditions:
+  Warm: !Not [!Equals [!Ref WarmWorkers, 0]]
 
 Resources:
   # What the functions need beyond the query role's own rights: the _engine/ prefix and invoking
@@ -133,6 +140,29 @@ Resources:
         - { Key: purpose, Value: engine-bench }
         - { Key: expires, Value: !Ref ExpiresAt }
 
+  # Keeps the coordinator and WarmWorkers workers warm, as the current engine's warm schedule does:
+  # every 5 minutes the coordinator is called with {"warm": n} and calls n workers at once.
+  WarmRule:
+    Type: AWS::Events::Rule
+    Condition: Warm
+    Properties:
+      Name: obs-engine-bench-warm
+      Description: Keeps the leasyd-engine benchmark Lambdas warm
+      ScheduleExpression: rate(5 minutes)
+      Targets:
+        - Id: warm
+          Arn: !GetAtt Coordinator.Arn
+          Input: !Sub '{"warm": ${WarmWorkers}}'
+
+  WarmPermission:
+    Type: AWS::Lambda::Permission
+    Condition: Warm
+    Properties:
+      FunctionName: !Ref Coordinator
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt WarmRule.Arn
+
   # Expiry: a rule fires once at ExpiresAt and a small function deletes the stack. The role is kept
   # (it is in use while the deletion runs); teardown.sh removes it.
   ExpiryRole:
@@ -168,7 +198,7 @@ Resources:
                 Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/${QueryRoleName}"
               - Effect: Allow
                 Action: [events:DeleteRule, events:RemoveTargets, events:DescribeRule, events:ListTargetsByRule]
-                Resource: !Sub "arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/obs-engine-bench-expiry"
+                Resource: !Sub "arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/obs-engine-bench-*"
       Tags:
         - { Key: project, Value: obs }
         - { Key: purpose, Value: engine-bench }

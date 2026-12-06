@@ -32,7 +32,9 @@ for f in obs-engine-worker obs-engine-query obs-engine-indexer obs-engine-expiry
 done
 aws iam get-role-policy --role-name "${QUERY_ROLE:-obs-query}" --policy-name obs-engine-bench >/dev/null 2>&1 \
   && { echo "  bench policy still on the query role"; left=1; }
-aws events describe-rule --region "$REGION" --name obs-engine-bench-expiry >/dev/null 2>&1 && { echo "  expiry rule still there"; left=1; }
+for r in obs-engine-bench-expiry obs-engine-bench-warm; do
+  aws events describe-rule --region "$REGION" --name "$r" >/dev/null 2>&1 && { echo "  rule $r still there"; left=1; }
+done
 n="$(aws s3api list-objects-v2 --bucket "$DATA_BUCKET" --prefix _engine/ --max-items 1 --query 'length(Contents || `[]`)' --output text --region "$REGION")"
 [ "$n" != "0" ] && { echo "  objects left under _engine/"; left=1; }
 [ "$left" = 0 ] && echo "  nothing left." || exit 1

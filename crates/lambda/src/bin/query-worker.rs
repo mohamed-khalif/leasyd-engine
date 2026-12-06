@@ -15,13 +15,22 @@ use serde_json::{Value, json};
 
 type Results = (Arc<dyn ObjectStore>, String);
 
+/// How long a warm-up call holds its container.
+const WARM_HOLD: std::time::Duration = std::time::Duration::from_millis(250);
+
 async fn handle(
     s3: &TenantS3,
     results: &Results,
     cache: &StoreCache,
-    event: LambdaEvent<Request>,
+    event: LambdaEvent<Value>,
 ) -> Result<Value, Error> {
-    let req = event.payload;
+    // A warm-up call from the coordinator's schedule: held briefly, so parallel calls each keep
+    // their own container warm.
+    if event.payload.get("warm").is_some() {
+        tokio::time::sleep(WARM_HOLD).await;
+        return Ok(json!({"warm": true}));
+    }
+    let req: Request = serde_json::from_value(event.payload)?;
     if !valid_tenant(&req.tenant) {
         return Ok(json!({"error": "bad tenant"}));
     }
