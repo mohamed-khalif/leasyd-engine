@@ -1,12 +1,12 @@
 //! Part 4 against the Python compaction Lambdas (`tests/golden/worker/state.json`, from
+//! `make_worker_golden.py`): from the same bucket and catalog, the dispatcher starts the same workers
+//! and they leave the same objects and catalog items (Parquet contents are part 1's test; times,
+//! file sizes and the digests' order differ by design).
 #![allow(
     clippy::too_many_lines,
     clippy::case_sensitive_file_extension_comparisons,
     reason = "a test, comparing step by step"
 )]
-//! `make_worker_golden.py`): from the same bucket and catalog, the dispatcher starts the same workers
-//! and they leave the same objects and catalog items (Parquet contents are part 1's test; times,
-//! file sizes and the digests' order differ by design).
 
 use std::sync::{Arc, Mutex};
 
