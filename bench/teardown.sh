@@ -22,6 +22,10 @@ if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   aws iam delete-role --role-name "$ROLE"
 fi
 aws s3 rm "s3://$DATA_BUCKET/_engine/" --recursive --region "$REGION" --only-show-errors
+# Log groups a late invocation re-created after the stack deleted them.
+for g in $(aws logs describe-log-groups --region "$REGION" --log-group-name-prefix /aws/lambda/obs-engine- --query 'logGroups[].logGroupName' --output text); do
+  aws logs delete-log-group --region "$REGION" --log-group-name "$g"
+done
 
 echo "Checking nothing is left:"
 left=0
@@ -35,6 +39,8 @@ aws iam get-role-policy --role-name "${QUERY_ROLE:-obs-query}" --policy-name obs
 for r in obs-engine-bench-expiry obs-engine-bench-warm; do
   aws events describe-rule --region "$REGION" --name "$r" >/dev/null 2>&1 && { echo "  rule $r still there"; left=1; }
 done
+[ -n "$(aws logs describe-log-groups --region "$REGION" --log-group-name-prefix /aws/lambda/obs-engine- --query 'logGroups[].logGroupName' --output text)" ] \
+  && { echo "  log groups left"; left=1; }
 n="$(aws s3api list-objects-v2 --bucket "$DATA_BUCKET" --prefix _engine/ --max-items 1 --query 'length(Contents || `[]`)' --output text --region "$REGION")"
 [ "$n" != "0" ] && { echo "  objects left under _engine/"; left=1; }
 [ "$left" = 0 ] && echo "  nothing left." || exit 1
