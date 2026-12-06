@@ -2532,9 +2532,25 @@ dependencies = [
  "lambda_runtime",
  "leasyd-coordinator",
  "leasyd-index",
+ "leasyd-promql",
  "leasyd-query",
  "leasyd-worker",
  "object_store",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "leasyd-promql"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "futures",
+ "indexmap",
+ "leasyd-coordinator",
+ "leasyd-query",
+ "leasyd-worker",
  "serde",
  "serde_json",
  "tokio",

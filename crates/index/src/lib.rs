@@ -347,14 +347,16 @@ pub async fn load(
 ) -> Vec<Option<std::sync::Arc<FileIndex>>> {
     use futures::StreamExt;
     use object_store::ObjectStoreExt;
-    futures::stream::iter(files.iter().map(|f| async move {
-        if let Some(hit) = cache.get(&f.file_path) {
+    // Owned paths: the futures then borrow nothing of the caller's per item (they must be Send).
+    let paths: Vec<String> = files.iter().map(|f| f.file_path.clone()).collect();
+    futures::stream::iter(paths.into_iter().map(|file| async move {
+        if let Some(hit) = cache.get(&file) {
             return Some(hit);
         }
-        let path = object_store::path::Path::from(key(prefix, &f.file_path));
+        let path = object_store::path::Path::from(key(prefix, &file));
         let bytes = store.get(&path).await.ok()?.bytes().await.ok()?;
         let index = std::sync::Arc::new(decode(&bytes)?);
-        cache.put(&f.file_path, &index);
+        cache.put(&file, &index);
         Some(index)
     }))
     .buffered(LOAD_PARALLEL)

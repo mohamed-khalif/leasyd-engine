@@ -4,6 +4,7 @@
 //! {"tenant": "acme", "query": {...}, "max_workers": 64}
 //! ```
 //! or `{"tenant": "acme", "sql": "SELECT ...", "start": ..., "end": ...}` (read-only SQL),
+//! or `{"tenant": "acme", "promql": "...", "time": ...}` / `"start", "end", "step"` (`PromQL`),
 //! -> the answer (`columns`, `rows`) with `stats` (files, bytes, workers, and how long the lookup and
 //! the workers took), or `{"error": ...}` for a bad query.
 //!
@@ -147,7 +148,9 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Value>) -> Result<Value, Error> {
     if event.payload.get("sql").is_some() {
         return handle_sql(ctx, serde_json::from_value(event.payload)?).await;
     }
-    let t0 = Instant::now();
+    if event.payload.get("promql").is_some() {
+        return handle_promql(ctx, serde_json::from_value(event.payload)?).await;
+    }
     let Event {
         tenant,
         query,
@@ -156,36 +159,47 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Value>) -> Result<Value, Error> {
     if !valid_tenant(&tenant) {
         return Ok(json!({"error": "bad tenant"}));
     }
-    if let Err(QueryError::Bad(msg)) = leasyd_query::compile(&query) {
-        return Ok(json!({"error": msg}));
+    match answer_json(ctx, &tenant, &query, max_workers).await {
+        Ok(out) => Ok(out),
+        Err(QueryError::Bad(msg)) => Ok(json!({"error": msg})),
+        Err(e) => Err(e.into()),
     }
-    let found = lookup(ctx, &tenant, &query).await?;
+}
+
+/// One JSON query: its files from the lookup, narrowed by their indexes, answered by the workers
+/// -> the answer with its `stats`.
+async fn answer_json(
+    ctx: &Ctx,
+    tenant: &str,
+    query: &Query,
+    max_workers: Option<usize>,
+) -> Result<Value, QueryError> {
+    let t0 = Instant::now();
+    leasyd_query::compile(query)?;
+    let found = lookup(ctx, tenant, query)
+        .await
+        .map_err(|e| QueryError::Engine(e.to_string()))?;
     let t_lookup = t0.elapsed();
     let t_index = Instant::now();
-    let (files, pruned) = if leasyd_index::useful_for(&query) {
+    let (files, pruned) = if leasyd_index::useful_for(query) {
         let indexes = leasyd_index::load(
             ctx.workers.results.0.as_ref(),
-            &index_prefix(&tenant),
+            &index_prefix(tenant),
             &found,
             &ctx.indexes,
         )
         .await;
-        leasyd_index::prune(&query, found.clone(), &indexes)
+        leasyd_index::prune(query, found.clone(), &indexes)
     } else {
         (found.clone(), leasyd_index::PruneStats::default())
     };
     let t_index = t_index.elapsed();
     let t1 = Instant::now();
     let max = max_workers.unwrap_or(ctx.max_workers).clamp(1, ctx.max_workers);
-    let workers = leasyd_coordinator::plan(&query, &files, max, ctx.target_bytes).map_or(0, |c| c.len());
-    let result = answer(&tenant, &query, &files, max, ctx.target_bytes, &ctx.workers).await;
-    let answer = match result {
-        Ok(a) => a,
-        Err(QueryError::Bad(msg)) => return Ok(json!({"error": msg})),
-        Err(e) => return Err(e.into()),
-    };
+    let workers = leasyd_coordinator::plan(query, &files, max, ctx.target_bytes).map_or(0, |c| c.len());
+    let answer = answer(tenant, query, &files, max, ctx.target_bytes, &ctx.workers).await?;
     let (hits, misses) = (answer.cache_hits, answer.cache_misses);
-    let mut out = serde_json::to_value(answer)?;
+    let mut out = serde_json::to_value(answer).map_err(|e| QueryError::Engine(e.to_string()))?;
     out["stats"] = json!({
         "files": files.len(), "bytes": files.iter().map(FileRef::bytes).sum::<u64>(), "workers": workers,
         "files_found": found.len(), "bytes_found": found.iter().map(|f| f.size_bytes).sum::<u64>(),
@@ -196,6 +210,77 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Value>) -> Result<Value, Error> {
         "cache_hits": hits, "cache_misses": misses,
     });
     Ok(out)
+}
+
+#[derive(Deserialize)]
+struct PromqlEvent {
+    tenant: String,
+    promql: String,
+    #[serde(default)]
+    time: Option<f64>,
+    #[serde(default)]
+    start: Option<f64>,
+    #[serde(default)]
+    end: Option<f64>,
+    #[serde(default)]
+    step: Option<f64>,
+}
+
+/// `PromQL`'s engine queries, answered as JSON queries of the event's tenant.
+struct LambdaEngine<'a> {
+    ctx: &'a Ctx,
+    tenant: String,
+}
+
+impl leasyd_promql::Engine for LambdaEngine<'_> {
+    async fn run(&self, q: Value) -> Result<Value, QueryError> {
+        let q: Query = serde_json::from_value(q).map_err(|e| QueryError::Bad(e.to_string()))?;
+        answer_json(self.ctx, &self.tenant, &q, None).await
+    }
+}
+
+/// `{"tenant", "promql", "time"}` (instant) or `{"tenant", "promql", "start", "end", "step"}` (range)
+/// -> the Prometheus API's result.
+#[allow(clippy::cast_possible_truncation, reason = "epoch seconds")]
+async fn handle_promql(ctx: &Ctx, event: PromqlEvent) -> Result<Value, Error> {
+    if !valid_tenant(&event.tenant) {
+        return Ok(json!({"error": "bad tenant"}));
+    }
+    let engine = LambdaEngine {
+        ctx,
+        tenant: event.tenant.clone(),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    let out = match (event.start, event.end) {
+        (Some(start), Some(end)) => {
+            let step = event.step.unwrap_or(60.0) as i64;
+            leasyd_promql::query_range(
+                &engine,
+                &event.tenant,
+                &event.promql,
+                start as i64,
+                end as i64,
+                step,
+            )
+            .await
+        }
+        _ => {
+            leasyd_promql::query_instant(
+                &engine,
+                &event.tenant,
+                &event.promql,
+                event.time.unwrap_or(now) as i64,
+            )
+            .await
+        }
+    };
+    match out {
+        Ok(v) => Ok(v),
+        Err(QueryError::Bad(msg)) => Ok(json!({"error": msg})),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[tokio::main]

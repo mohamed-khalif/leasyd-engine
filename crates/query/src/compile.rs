@@ -20,8 +20,10 @@ pub const MAX_INTERNAL_ROWS: usize = 50_000;
 pub const HIST_BASE: f64 = 1.05;
 /// The bucket of values <= 0 in percentile histograms.
 pub const HIST_NONPOSITIVE: i64 = -2_147_483_648;
-const MAX_IN_VALUES: usize = 2000;
-const BUCKET_SECONDS: [u32; 11] = [10, 30, 60, 300, 900, 1800, 3600, 7200, 21600, 43200, 86400];
+/// Most values of one `in` / `not_in` condition.
+pub const MAX_IN_VALUES: usize = 2000;
+/// The time buckets `ts:<seconds>` may use.
+pub const BUCKET_SECONDS: [u32; 11] = [10, 30, 60, 300, 900, 1800, 3600, 7200, 21600, 43200, 86400];
 const LOG_STEPS: u32 = 2;
 
 const LOGS: &[&str] = &[

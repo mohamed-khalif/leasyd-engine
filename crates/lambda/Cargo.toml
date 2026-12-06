@@ -17,6 +17,7 @@ futures.workspace = true
 lambda_runtime.workspace = true
 leasyd-coordinator.workspace = true
 leasyd-index.workspace = true
+leasyd-promql.workspace = true
 leasyd-query.workspace = true
 leasyd-worker.workspace = true
 object_store.workspace = true

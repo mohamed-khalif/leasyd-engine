@@ -1,0 +1,25 @@
+[package]
+name = "leasyd-promql"
+description = "PromQL over all signals, evaluated on the engine's JSON queries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono.workspace = true
+futures.workspace = true
+indexmap = "2"
+leasyd-query.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+leasyd-coordinator.workspace = true
+leasyd-worker.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
