@@ -43,7 +43,15 @@ Same numbers as today: 30 s / 64 MB files, 1,000 KiB records, the same limits an
 
 ## Status
 
-Step 1 is built (`crates/ingest`; Lambdas `ingest` and `wal-merger` in `crates/lambda`), not deployed.
+Step 1 is deployed (2026-12-06): `obs-ingest` runs the Rust ingest, `obs-wal-merger` merges the
+write-ahead log (Leasyd `infra/wal.yaml`). Checked in production: requests to `obs-ingest` are
+merged into `_incoming/`, indexed by the fast lane and found by queries. Warm, called directly:
+100 log records 15 ms (Python 25), 2,000 records 59 ms (157), 1,000 spans 30 ms (83); cold start
+112 ms (670); memory ~40 MB (~109). Rollback: the Python template saved before the switch
+(`phaseT2/rollback-python-ingest.yaml` in the artifacts bucket), deployed to `obs-phaseT2` with
+the stack's current parameters.
+
+Built in `crates/ingest`; Lambdas `ingest` and `wal-merger` in `crates/lambda`.
 The golden test (`tests/golden/ingest/cases.json.gz`, made by `make_ingest_golden.py` from the
 Python ingest) gives the same answers, the same records byte for byte and the same meter updates in
 51 cases: OTLP logs, traces and metrics (protobuf, JSON, gzip), splitting into records, oversized
