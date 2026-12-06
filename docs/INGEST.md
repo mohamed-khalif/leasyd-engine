@@ -124,3 +124,8 @@ The lookup (step 4) reads the catalog and filters as the tenant (the tenant read
 (Python and Rust): sealing an hour by hand after its day's digests were deleted built the hour's
 filter from a late chunk alone, so lookups missed every earlier ID of that hour. An hour is no longer
 sealed once its day's digests are gone (scheduled runs never did this; only the manual `only` hook).
+
+The Python ingest was removed from Leasyd on 2026-12-06 (commit c76fd44). `make_ingest_golden.py`
+needs it: to record the cases again, point `LEASYD` at a checkout of Leasyd before that commit (e.g.
+`git worktree add /tmp/leasyd-py c76fd44~1`). The recorded `cases.json.gz` and the golden test are
+unchanged.
