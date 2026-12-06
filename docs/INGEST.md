@@ -92,6 +92,13 @@ waiting then, 1,040 rows of logs, traces and metrics): the same files, rows, fil
 summaries; Rust 39 ms, Python 448 ms. Files are written without the Arrow schema copy in the
 footer (as DuckDB); on files this small the page statistics still make them ~10% bigger (5 KB).
 
+Step 4 is deployed (2026-12-06): `obs-index-lookup` runs the Rust lookup (Leasyd
+`infra/deploy-phase3.sh` with `ENGINE=rust`). Before the switch, beside the Python one on live data
+(`infra/compare-lookup.py`, 5 accounts): 145 lookups with IDs that exist nowhere and 144 with real IDs
+gave the same files and counts. Warm, inside the function: 7 days of files 8 ms (Python 76), one ID
+over 7 days 72 ms (205), one hour 8 ms (67). Queries through `obs-query` checked after the switch.
+Rollback: `infra/deploy-phase3.sh` without `ENGINE=rust`.
+
 The lookup (step 4) reads the catalog and filters as the tenant (the tenant reader role), as
 `lookup.py`. Times are read as Python's `datetime.fromisoformat` (3.11), except ordinal and week dates
 (`2026-W39-6`), which it refuses. Building its golden run found a bug in the sealer, fixed in both
