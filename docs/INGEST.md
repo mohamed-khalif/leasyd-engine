@@ -44,7 +44,9 @@ client -> obs-ingest (Rust) --PUT, then 200--> S3 Express: wal/<tenant>/<signal>
       and `compaction-worker`; the summaries backfill stays on the Python worker for now);
    e. the day sealer (`seal.rs`, Lambda `day-sealer`): the same filters and catalog items as
       `handler.sealer`, through sealing an hour, the days, deleting old digests and a late file.
-3. Fast lane in Rust (`recent_indexer`).
+3. Fast lane in Rust (`recent_indexer`): `worker::fast_lane`, Lambda `recent-indexer`. Checked against
+   the Python one in the same fake-AWS run (4 raw files: one filter too big for the catalog, shared by
+   two services' files; spans with their summaries; skipped events), and its records in parts.
 4. File lookup in the coordinator (today `obs-index-lookup`).
 5. Switch: the alerting and synthetics functions still use the tenant Firehose streams until they
    move to the WAL too; then the streams go. Each switch needs the owner's go-ahead.

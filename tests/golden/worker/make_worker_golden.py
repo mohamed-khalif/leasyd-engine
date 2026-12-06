@@ -58,13 +58,18 @@ def raw(*docs):
 
 RAW = {
     "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f1.json.gz": raw(doc_logs("web", 20, H), doc_logs("api", 5, H + 3600 * 10**9 + 7)),
-    "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f2.json.gz": raw(doc_logs("web", 1500, H + 60, trace_ids=True, seed=1)),
+    "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f2.json.gz": raw(doc_logs("web", 1500, H + 60, trace_ids=True, seed=1), doc_logs("api", 10, H + 61, trace_ids=True, seed=3)),
     "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f3.json.gz": raw(doc_logs("db svc", 4, H + 9)),
     "_incoming/tenant=acme/logs/dt=2026-09-26/hour=21/g1.json.gz": raw(doc_logs("web", 3, H + 3600 * 10**9 + 1)),
     "_incoming/tenant=acme/traces/dt=2026-09-26/hour=20/t1.json.gz": raw(doc_spans(30, H)),
 }
 LATE = "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/late.json.gz"
 FAST = "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f3.json.gz"
+# Run through the fast lane before compaction: a small file, one whose filter is too big for the
+# catalog (shared filter file in S3), and spans (fast-lane summaries).
+FAST_KEYS = [FAST, "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f2.json.gz",
+             "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f1.json.gz",
+             "_incoming/tenant=acme/traces/dt=2026-09-26/hour=20/t1.json.gz"]
 
 
 def dump(s3, ddb):
@@ -102,7 +107,10 @@ def main():
     handler.s3, handler.ddb = s3, ddb
     handler.cw = type("CW", (), {"put_metric_data": lambda self, **kw: None})()
     ctx = type("Ctx", (), {"aws_request_id": "req-1"})()
-    handler.recent_indexer({"detail": {"object": {"key": FAST}}, "time": "2026-09-26T21:05:00Z"}, ctx)
+    fast_results = []
+    for k in FAST_KEYS:   # the event's key is URL-encoded, as S3 sends it
+        ev = {"detail": {"object": {"key": k.replace("=", "%3D")}}, "time": "2026-09-26T21:05:00Z"}
+        fast_results.append(handler.recent_indexer(ev, ctx))
     before = dump(s3, ddb)
     invoked = []
     handler._invoke_worker = lambda payload: invoked.append(payload)
@@ -131,7 +139,8 @@ def main():
     seal4 = handler.sealer({"only": {"tenant": TENANT, "signal": "logs", "dt": "2026-09-26", "hour": "20"}}, sctx)
     after_late = dump(s3, ddb)
     with open(os.path.join(HERE, "state.json"), "w") as f:
-        json.dump({"before": before, "after": after, "dispatched": result, "invoked": invoked,
+        json.dump({"raw": {k: base64.b64encode(v).decode() for k, v in RAW.items()}, "fast_keys": FAST_KEYS,
+                   "fast_results": fast_results, "before": before, "after": after, "dispatched": result, "invoked": invoked,
                    "seal_hour": seal_hour, "after_hour": after_hour, "seal1": seal1, "after_seal1": after_seal1,
                    "seal2": seal2, "after_seal2": after_seal2, "late_invoked": late, "late_raw": base64.b64encode(raw(doc_logs("web", 6, H + 120, trace_ids=True, seed=2))).decode(), "seal3": seal3, "seal4": seal4,
                    "after_late": after_late}, f, indent=1, sort_keys=True)

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use leasyd_compact::catalog::{Attr, Catalog, Item, MemCatalog};
 use leasyd_compact::seal::{Period, SealSettings, seal_run};
-use leasyd_compact::worker::{Settings, dispatch, work};
+use leasyd_compact::worker::{Settings, dispatch, fast_lane, work};
 use object_store::memory::InMemory;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt as _, PutPayload};
@@ -52,13 +52,14 @@ fn item(v: &Value) -> Item {
 }
 
 /// Fields that differ by design: times, and Parquet sizes (another writer).
-const VOLATILE: [&str; 6] = [
+const VOLATILE: [&str; 7] = [
     "compacted_at",
     "planned_at",
     "size_bytes",
     "stored_bytes",
     "indexed_at",
     "sealed_at",
+    "received_at",
 ];
 
 fn normalized(items: impl Iterator<Item = Item>) -> Vec<String> {
@@ -78,6 +79,69 @@ fn digests(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut d: Vec<Vec<u8>> = bytes.chunks(12).map(<[u8]>::to_vec).collect();
     d.sort();
     d
+}
+
+/// The fast lane, from the raw files alone, leaves what Python's left (the "before" state).
+#[tokio::test]
+async fn fast_lane_as_python() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/golden/worker/state.json"
+    );
+    let state: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let store = InMemory::new();
+    for (k, b) in state["raw"].as_object().unwrap() {
+        let body = base64::engine::general_purpose::STANDARD
+            .decode(b.as_str().unwrap())
+            .unwrap();
+        store
+            .put(&Path::from(k.as_str()), PutPayload::from(body))
+            .await
+            .unwrap();
+    }
+    let cat = MemCatalog::default();
+    let cfg = Settings {
+        bucket: "obs-data".into(),
+        ..Settings::default()
+    };
+    for (k, want) in state["fast_keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(state["fast_results"].as_array().unwrap())
+    {
+        let key = k.as_str().unwrap().replace('=', "%3D");
+        let event = serde_json::json!({"detail": {"object": {"key": key}}, "time": "2026-09-26T21:05:00Z"});
+        let got = fast_lane(&store, &cat, &cfg, &event, 1_796_600_000.0)
+            .await
+            .unwrap();
+        assert_eq!(&got, want);
+    }
+    let problems = check_state(&store, &cat, &state["before"], "after the fast lane").await;
+    assert!(
+        problems.is_empty(),
+        "{} differences:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+    // Skipped: not a raw file, an unknown signal, a file already compacted.
+    for (key, why) in [
+        ("_incoming/_errors/x.gz", "not a raw file"),
+        (
+            "_incoming/tenant=acme/events/dt=2026-09-26/hour=20/x.gz",
+            "unknown signal",
+        ),
+        (
+            "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/gone.gz",
+            "already compacted",
+        ),
+    ] {
+        let event = serde_json::json!({"detail": {"object": {"key": key}}});
+        let got = fast_lane(&store, &cat, &cfg, &event, 1_796_600_000.0)
+            .await
+            .unwrap();
+        assert!(got["skipped"].as_str().unwrap().starts_with(why), "{got}");
+    }
 }
 
 #[tokio::test]

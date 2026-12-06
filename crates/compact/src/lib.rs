@@ -135,3 +135,9 @@ pub fn compact(
 pub fn pb_hex(b: &[u8]) -> String {
     leasyd_ingest::pb::hex(b)
 }
+
+/// Python's `repr()` of a string.
+#[must_use]
+pub fn json_repr(s: &str) -> String {
+    leasyd_ingest::json::J::Str(s.to_owned()).py_repr()
+}

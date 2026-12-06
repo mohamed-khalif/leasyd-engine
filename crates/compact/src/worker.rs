@@ -602,12 +602,33 @@ async fn compact_chunk(
 }
 
 fn index_item(cfg: &Settings, tenant: &str, batch: &str, f: &Named, now: &str, plan_pk: &str) -> Item {
+    index_item_of(cfg, tenant, batch, f, now, plan_pk, None)
+}
+
+/// A fast-lane entry's raw file and the times it went through (delivered, received).
+struct RawInfo<'a> {
+    key: &'a str,
+    timing: &'a [(&'a str, Option<String>)],
+}
+
+fn index_item_of(
+    cfg: &Settings,
+    tenant: &str,
+    batch: &str,
+    f: &Named,
+    now: &str,
+    plan_pk: &str,
+    raw: Option<&RawInfo>,
+) -> Item {
     let w = f.w;
     let b = &w.bloom;
     let mut item = Item::from([
         ("pk".to_owned(), s(format!("{tenant}#{}#{}", f.table, w.service))),
         ("sk".to_owned(), s(format!("{}#{batch}-{:03}", w.min_ts, w.part))),
-        ("kind".to_owned(), s("parquet")),
+        (
+            "kind".to_owned(),
+            s(if raw.is_some() { "raw" } else { "parquet" }),
+        ),
         ("plan_pk".to_owned(), s(plan_pk)),
         ("min_ts".to_owned(), s(&w.min_ts)),
         ("max_ts".to_owned(), s(&w.max_ts)),
@@ -630,9 +651,19 @@ fn index_item(cfg: &Settings, tenant: &str, batch: &str, f: &Named, now: &str, p
                     .collect(),
             ),
         ),
-        ("batch_id".to_owned(), s(batch)),
-        ("compacted_at".to_owned(), s(now)),
     ]);
+    if let Some(r) = raw {
+        item.insert("raw_key".to_owned(), s(r.key));
+        item.insert("indexed_at".to_owned(), s(now));
+        for (k, v) in r.timing {
+            if let Some(v) = v.as_ref().filter(|v| !v.is_empty()) {
+                item.insert((*k).to_owned(), s(v));
+            }
+        }
+    } else {
+        item.insert("batch_id".to_owned(), s(batch));
+        item.insert("compacted_at".to_owned(), s(now));
+    }
     match &f.bloom_key {
         Some(k) => item.insert("bloom_s3_key".to_owned(), s(k)),
         None => item.insert("bloom".to_owned(), Attr::B(b.bits.clone())),
@@ -739,4 +770,294 @@ pub async fn acquire_lease_pub(
 /// Gives a lease back.
 pub async fn release_lease_pub(cat: &dyn Catalog, pk: &str, owner: &str) {
     release_lease(cat, pk, owner).await;
+}
+
+// ------------------------------------------------------------------ fast lane
+
+/// Entries (and objects) per raw-file record item: a file with thousands of services needs more
+/// than one 400 KB item.
+pub const RAW_RECORD_PART: usize = 300;
+
+/// `layout.parse_incoming_key`: (tenant, signal, dt, hour) of a raw file key.
+#[must_use]
+pub fn parse_incoming_key(key: &str) -> Option<(String, String, String, String)> {
+    let rest = key.strip_prefix("_incoming/tenant=")?;
+    let parts: Vec<&str> = rest.split('/').collect();
+    let [tenant, signal, dt, hour, file] = parts.as_slice() else {
+        return None;
+    };
+    let dt = dt.strip_prefix("dt=")?;
+    let hour = hour.strip_prefix("hour=")?;
+    let ok = tenant_ok(tenant)
+        && !signal.is_empty()
+        && signal.bytes().all(|c| c.is_ascii_lowercase())
+        && dt.len() == 10
+        && dt.bytes().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+        && hour.len() == 2
+        && hour.bytes().all(|c| c.is_ascii_digit())
+        && !file.is_empty();
+    ok.then(|| {
+        (
+            (*tenant).to_owned(),
+            (*signal).to_owned(),
+            dt.to_owned(),
+            hour.to_owned(),
+        )
+    })
+}
+
+/// `urllib.parse.unquote_plus`.
+#[must_use]
+pub fn unquote_plus(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                    Ok(v) => {
+                        out.push(v);
+                        i += 2;
+                    }
+                    Err(_) => out.push(b'%'),
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The fast lane (`handler.recent_indexer`): a new raw file (an S3 "Object Created" event) compacted
+/// on its own into fast-lane Parquet (`data/tenant=<T>/<signal>/_fast/`, one filter for the whole
+/// file) and indexed as `kind=raw` entries, visible until its compaction plan commits. The raw-file
+/// record (its entries and objects, for the worker to retire) is written before anything else, and
+/// the same file always gives the same keys.
+pub async fn fast_lane(
+    store: &dyn ObjectStore,
+    cat: &dyn Catalog,
+    cfg: &Settings,
+    event: &Value,
+    now: f64,
+) -> Result<Value, String> {
+    let received_at = iso_now(now);
+    let key = unquote_plus(event["detail"]["object"]["key"].as_str().unwrap_or_default());
+    let Some((tenant, signal, dt, hour)) = parse_incoming_key(&key) else {
+        return Ok(fast_done(json!({"skipped": format!("not a raw file: {key}")})));
+    };
+    let Ok(sig) = signal_of(&signal) else {
+        return Ok(fast_done(
+            json!({"skipped": format!("unknown signal {}: {key}", crate::json_repr(&signal))}),
+        ));
+    };
+    let fid = format!(
+        "fast-{}",
+        &crate::pb_hex(&sha2::Sha256::digest(key.as_bytes()))[..16]
+    );
+    let raw = match store.get(&Path::from(key.as_str())).await {
+        Ok(r) => r.bytes().await.map_err(err)?.to_vec(),
+        Err(object_store::Error::NotFound { .. }) => {
+            return Ok(fast_done(json!({"skipped": format!("already compacted: {key}")})));
+        }
+        Err(e) => return Err(err(e)),
+    };
+    let opts = Options {
+        max_rows: cfg.max_rows,
+        bloom_attributes: cfg.bloom_attributes.clone(),
+        one_bloom: true,
+        ..Options::default()
+    };
+    let c = compact(sig, &[raw], &fid, &dt, &hour, &opts)?;
+    let prefix = format!("{}_fast/", data_prefix(&tenant, &signal));
+    let named: Vec<Named> = c
+        .written
+        .iter()
+        .map(|w| Named {
+            table: &signal,
+            w,
+            key: format!("{prefix}{}", w.relpath),
+            bloom_key: (w.bloom.bits.len() > cfg.bloom_inline_max)
+                .then(|| format!("{prefix}_bloom/{fid}.bloom")),
+        })
+        .collect();
+    let summaries: Vec<Named> = c
+        .summaries
+        .iter()
+        .map(|x| Named {
+            table: x.table,
+            w: &x.written,
+            key: format!("{}_fast/{}", data_prefix(&tenant, x.table), x.written.relpath),
+            bloom_key: None,
+        })
+        .collect();
+    let stamp = iso_now(now);
+    let plan = plan_pk(&tenant, &signal, &dt, &hour);
+    let delivered = event["time"].as_str().map(str::to_owned);
+    let timing = [("delivered_at", delivered), ("received_at", Some(received_at))];
+    let info = RawInfo {
+        key: &key,
+        timing: &timing,
+    };
+    let items: Vec<Item> = named
+        .iter()
+        .chain(&summaries)
+        .map(|f| index_item_of(cfg, &tenant, &fid, f, &stamp, &plan, Some(&info)))
+        .collect();
+    // The raw-file record first, so compaction can always find and retire what follows.
+    let entries: Vec<Attr> = items
+        .iter()
+        .map(|it| {
+            let (pk, sk) = crate::catalog::key_of(it);
+            Attr::M(Item::from([("pk".to_owned(), s(pk)), ("sk".to_owned(), s(sk))]))
+        })
+        .collect();
+    let mut objects: Vec<String> = Vec::new();
+    for f in named.iter().chain(&summaries) {
+        for k in std::iter::once(&f.key).chain(f.bloom_key.as_ref()) {
+            if !objects.contains(k) {
+                objects.push(k.clone());
+            }
+        }
+    }
+    put_raw_record(
+        cat,
+        &raw_files_pk(&tenant, &signal, &dt, &hour),
+        &key,
+        &entries,
+        &objects,
+    )
+    .await?;
+    for f in named.iter().chain(&summaries) {
+        put(store, &f.key, f.w.bytes.clone()).await?;
+    }
+    let mut blooms: Vec<&str> = Vec::new();
+    for f in &named {
+        if let Some(bk) = &f.bloom_key
+            && !blooms.contains(&bk.as_str())
+        {
+            blooms.push(bk);
+            put(store, bk, f.w.bloom.bits.clone()).await?;
+        }
+    }
+    cat.batch_put(items.clone()).await?;
+    let tables: BTreeSet<&str> = summaries.iter().map(|f| f.table).collect();
+    for t in tables {
+        cat.add(
+            &format!("{tenant}#_services#{t}"),
+            "all",
+            vec![("services".into(), Attr::SS(BTreeSet::from(["all".to_owned()])))],
+        )
+        .await?;
+    }
+    if !items.is_empty() {
+        let services: BTreeSet<String> = c.written.iter().map(|w| w.service.clone()).collect();
+        cat.add(
+            &format!("{tenant}#_services#{signal}"),
+            "all",
+            vec![("services".into(), Attr::SS(services))],
+        )
+        .await?;
+    }
+    Ok(fast_done(
+        json!({"tenant": tenant, "key": key, "entries": items.len(), "rows": c.written.iter().map(|w| w.rows).sum::<usize>()}),
+    ))
+}
+
+fn fast_done(mut fields: Value) -> Value {
+    fields["batch_id"] = Value::Null;
+    println!("{fields}");
+    fields
+}
+
+/// The raw-file record: entries and objects in parts of `RAW_RECORD_PART`, the first in the record
+/// itself (with `parts`: how many more), the rest in `<key>#part<i>` items, written last to first.
+async fn put_raw_record(
+    cat: &dyn Catalog,
+    pk: &str,
+    key: &str,
+    entries: &[Attr],
+    objects: &[String],
+) -> Result<(), String> {
+    let total = entries.len().max(objects.len());
+    let mut chunks: Vec<(Vec<Attr>, Vec<Attr>)> = (0..total)
+        .step_by(RAW_RECORD_PART)
+        .map(|i| {
+            (
+                entries.iter().skip(i).take(RAW_RECORD_PART).cloned().collect(),
+                objects.iter().skip(i).take(RAW_RECORD_PART).map(s).collect(),
+            )
+        })
+        .collect();
+    if chunks.is_empty() {
+        chunks.push((Vec::new(), Vec::new()));
+    }
+    let count = chunks.len();
+    for (i, (e, o)) in chunks.into_iter().enumerate().rev() {
+        let sk = if i == 0 {
+            key.to_owned()
+        } else {
+            format!("{key}#part{i}")
+        };
+        let mut item = Item::from([
+            ("pk".to_owned(), s(pk)),
+            ("sk".to_owned(), s(sk)),
+            ("entries".to_owned(), Attr::L(e)),
+            ("objects".to_owned(), Attr::L(o)),
+        ]);
+        if i == 0 && count > 1 {
+            item.insert("parts".to_owned(), n(count - 1));
+        }
+        cat.put(item, PutIf::Always).await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::MemCatalog;
+
+    /// A raw file with 650 entries: the record holds 300 and says 2 more parts; parts 1 and 2 hold 300 and 50.
+    #[tokio::test]
+    async fn raw_record_in_parts() {
+        let cat = MemCatalog::default();
+        let entries: Vec<Attr> = (0..650)
+            .map(|i| Attr::M(Item::from([("pk".to_owned(), s(format!("p{i}")))])))
+            .collect();
+        let objects: Vec<String> = (0..3).map(|i| format!("o{i}")).collect();
+        put_raw_record(&cat, "pk", "k", &entries, &objects).await.unwrap();
+        let items = cat.query("pk").await.unwrap();
+        let summary: Vec<(String, usize, usize, Option<i128>)> = items
+            .iter()
+            .map(|it| {
+                let len = |k: &str| match it.get(k) {
+                    Some(Attr::L(l)) => l.len(),
+                    _ => 0,
+                };
+                (
+                    it["sk"].s().unwrap().to_owned(),
+                    len("entries"),
+                    len("objects"),
+                    it.get("parts").and_then(Attr::n),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("k".into(), 300, 3, Some(2)),
+                ("k#part1".into(), 300, 0, None),
+                ("k#part2".into(), 50, 0, None)
+            ]
+        );
+    }
 }
