@@ -12,12 +12,12 @@
 pub mod cache;
 pub mod json;
 pub mod table;
+pub mod udf;
 pub mod wire;
 
 use std::sync::Arc;
 
 use datafusion::prelude::{SessionConfig, SessionContext};
-use leasyd_query::compile::MAX_ROWS;
 use leasyd_query::{Compiled, QueryError};
 use leasyd_schema::Signal;
 pub use table::Part;
@@ -107,6 +107,9 @@ fn engine(e: impl std::fmt::Display) -> QueryError {
 pub async fn run(task: &Task, stores: &Stores) -> Result<Output, QueryError> {
     let config = SessionConfig::new().with_target_partitions(4);
     let ctx = SessionContext::new_with_config(config);
+    for f in udf::all() {
+        ctx.register_udf(f);
+    }
     for (base, store) in stores {
         ctx.register_object_store(&url::Url::parse(base).map_err(engine)?, Arc::clone(store));
     }
@@ -116,18 +119,18 @@ pub async fn run(task: &Task, stores: &Stores) -> Result<Output, QueryError> {
     let df = ctx.sql(&task.compiled.sql).await.map_err(engine)?;
     let schema: arrow::datatypes::SchemaRef = Arc::new(df.schema().as_arrow().clone());
     let mut main = df
-        .limit(0, Some(MAX_ROWS + 1))
+        .limit(0, Some(task.compiled.cap + 1))
         .map_err(engine)?
         .collect()
         .await
         .map_err(engine)?;
     let rows: usize = main.iter().map(arrow::array::RecordBatch::num_rows).sum();
-    let truncated = rows > MAX_ROWS;
+    let truncated = rows > task.compiled.cap;
     if truncated {
         main = vec![
             arrow::compute::concat_batches(&schema, &main)
                 .map_err(engine)?
-                .slice(0, MAX_ROWS),
+                .slice(0, task.compiled.cap),
         ];
     }
 

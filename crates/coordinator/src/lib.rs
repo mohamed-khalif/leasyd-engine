@@ -57,5 +57,5 @@ pub async fn answer_chunks<W: Workers>(
     });
     // The partials stay in the chunks' order, as the current engine's merge expects.
     let partials = try_join_all(requests.map(|r| workers.run(r))).await?;
-    Ok(merge(q, &compiled, &partials))
+    merge(q, &compiled, &partials)
 }

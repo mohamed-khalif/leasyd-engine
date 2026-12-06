@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::compile::{Compiled, HIST_BASE, HIST_NONPOSITIVE, Kind, MAX_ROWS};
+use crate::QueryError;
+use crate::compile::{Compiled, HIST_BASE, HIST_NONPOSITIVE, Kind, row_cap};
 use crate::model::Query;
 
 /// One worker's answer to its share of the files (what a worker Lambda returns, as JSON).
@@ -55,6 +56,8 @@ enum Acc {
     Max(Option<f64>),
     Avg(f64, i64),
     Hist(BTreeMap<i64, i64>),
+    /// The latest value and its time (text that sorts in time order).
+    Last(Option<(Value, String)>),
 }
 
 fn f(v: &Value) -> Option<f64> {
@@ -99,21 +102,75 @@ pub fn percentile(hist: &BTreeMap<i64, i64>, p: f64) -> Option<f64> {
 }
 
 /// Merges partial answers (in the order of the workers' files).
-#[must_use]
-pub fn merge(q: &Query, c: &Compiled, partials: &[Partial]) -> Answer {
-    let mut answer = merge_rows(q, c, partials);
+///
+/// # Errors
+/// A `collapse` the query can't have (checked when compiling, so not expected here).
+pub fn merge(q: &Query, c: &Compiled, partials: &[Partial]) -> Result<Answer, QueryError> {
+    let mut answer = merge_rows(q, c, partials)?;
     answer.cache_hits = partials.iter().map(|p| p.cache_hits).sum();
     answer.cache_misses = partials.iter().map(|p| p.cache_misses).sum();
-    answer
+    Ok(answer)
 }
 
-fn merge_rows(q: &Query, c: &Compiled, partials: &[Partial]) -> Answer {
+/// `collapse`: rows folded to their first `n` group columns, with the number of groups folded into
+/// each (`groups`) and their counts and sums added up, in the order first seen.
+fn collapse(rows: Vec<Vec<Value>>, n: usize, ng: usize, naggs: usize) -> Vec<Vec<Value>> {
+    let mut order: Vec<(Vec<Value>, Vec<f64>, i64)> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for r in rows {
+        let key = r[..n].to_vec();
+        let text = serde_json::to_string(&key).unwrap_or_default();
+        let at = *index.entry(text).or_insert_with(|| {
+            order.push((key, vec![0.0; naggs], 0));
+            order.len() - 1
+        });
+        let slot = &mut order[at];
+        slot.2 += 1;
+        for j in 0..naggs {
+            slot.1[j] += f(&r[ng + j]).unwrap_or(0.0);
+        }
+    }
+    order
+        .into_iter()
+        .map(|(mut key, sums, groups)| {
+            key.push(Value::from(groups));
+            key.extend(sums.into_iter().map(number));
+            key
+        })
+        .collect()
+}
+
+/// A whole number as an integer (as counts are), else a float.
+fn number(x: f64) -> Value {
+    if x.fract() == 0.0 && x.abs() < 9.0e15 {
+        #[allow(clippy::cast_possible_truncation, reason = "whole and in range")]
+        return Value::from(x as i64);
+    }
+    Value::from(x)
+}
+
+fn merge_rows(q: &Query, c: &Compiled, partials: &[Partial]) -> Result<Answer, QueryError> {
     if let Kind::Search { limit } = c.kind {
-        return merge_search(partials, limit);
+        return Ok(merge_search(partials, limit));
     }
     let mut rows = merge_groups(c, partials);
-    order_and_cut(q, c.groups.len(), &mut rows);
-    let mut columns = c.groups.clone();
+    let mut groups = c.groups.clone();
+    if let Some(n) = q.collapse {
+        let n = usize::try_from(n).ok().filter(|&n| n < groups.len());
+        let (Some(n), true) = (
+            n,
+            c.aggs.iter().all(|a| matches!(a.func.as_str(), "count" | "sum")),
+        ) else {
+            return Err(QueryError::Bad(
+                "collapse: fewer columns than group_by, with count or sum aggregates only".into(),
+            ));
+        };
+        rows = collapse(rows, n, groups.len(), c.aggs.len());
+        groups.truncate(n);
+        groups.push("groups".into());
+    }
+    order_and_cut(q, groups.len(), &mut rows);
+    let mut columns = groups;
     columns.extend(c.aggs.iter().map(|a| {
         if a.func == "count" {
             "count".to_owned()
@@ -121,13 +178,13 @@ fn merge_rows(q: &Query, c: &Compiled, partials: &[Partial]) -> Answer {
             format!("{}({})", a.func, a.field.as_deref().unwrap_or("None"))
         }
     }));
-    Answer {
+    Ok(Answer {
         columns,
         rows,
         truncated: partials.iter().any(|p| p.truncated),
         cache_hits: 0,
         cache_misses: 0,
-    }
+    })
 }
 
 fn column_index(p: &Partial) -> HashMap<&str, usize> {
@@ -182,6 +239,7 @@ fn merge_groups(c: &Compiled, partials: &[Partial]) -> Vec<Vec<Value>> {
                 "min" => Acc::Min(None),
                 "max" => Acc::Max(None),
                 "avg" => Acc::Avg(0.0, 0),
+                "last" => Acc::Last(None),
                 _ => Acc::Hist(BTreeMap::new()),
             })
             .collect()
@@ -211,6 +269,13 @@ fn merge_groups(c: &Compiled, partials: &[Partial]) -> Vec<Vec<Value>> {
                         *s += f(&col(r, &format!("a{k}_sum"))).unwrap_or(0.0);
                         *n += i(&col(r, &format!("a{k}_n")));
                     }
+                    Acc::Last(v) => {
+                        if let Some(t) = col(r, &format!("a{k}_ts")).as_str()
+                            && v.as_ref().is_none_or(|(_, seen)| t > seen.as_str())
+                        {
+                            *v = Some((a(), t.to_owned()));
+                        }
+                    }
                     Acc::Hist(_) => {}
                 }
             }
@@ -238,6 +303,7 @@ fn merge_groups(c: &Compiled, partials: &[Partial]) -> Vec<Vec<Value>> {
                             Value::Null
                         }
                     }
+                    Acc::Last(v) => v.map_or(Value::Null, |(x, _)| x),
                     Acc::Hist(h) => {
                         let p = a.func[1..].parse::<f64>().unwrap_or(50.0) / 100.0;
                         percentile(&h, p).map_or(Value::Null, Value::from)
@@ -264,7 +330,11 @@ fn order_and_cut(q: &Query, first: usize, rows: &mut Vec<Vec<Value>>) {
         };
         ord.unwrap_or(std::cmp::Ordering::Equal)
     });
-    rows.truncate(usize::try_from(q.limit.unwrap_or(100)).unwrap_or(0).min(MAX_ROWS));
+    rows.truncate(
+        usize::try_from(q.limit.unwrap_or(100))
+            .unwrap_or(0)
+            .min(row_cap(q)),
+    );
 }
 
 #[cfg(test)]

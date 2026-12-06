@@ -13,6 +13,8 @@ use crate::model::{Agg, Condition, Query};
 
 /// Search results and aggregate groups a worker returns (and the most a query returns).
 pub const MAX_ROWS: usize = 10_000;
+/// Most groups any query may return (`max_rows`).
+pub const MAX_INTERNAL_ROWS: usize = 50_000;
 /// Percentile histogram base: bucket `b` holds values in `[HIST_BASE^b, HIST_BASE^(b+1))`.
 pub const HIST_BASE: f64 = 1.05;
 /// The bucket of values <= 0 in percentile histograms.
@@ -91,6 +93,8 @@ pub struct Compiled {
     pub groups: Vec<String>,
     /// The aggregates, as asked (default `count`).
     pub aggs: Vec<Agg>,
+    /// Rows a worker may return (`row_cap`); more and its answer is marked truncated.
+    pub cap: usize,
 }
 
 /// Search or aggregate.
@@ -352,10 +356,53 @@ fn group_expr(signal: &str, g: &str) -> Result<String, QueryError> {
             "CASE WHEN {x} > 0 THEN CAST(floor(log2({x}) * {LOG_STEPS}) AS INT) END"
         ));
     }
-    if g.starts_with("hash:") || g.starts_with("json:") {
-        return Err(bad(format!("{g:?}: not supported by this engine yet")));
+    if let Some(f) = g.strip_prefix("json:") {
+        // The attribute map itself, as JSON with sorted keys (a series' labels).
+        if !["attributes", "resource_attributes"].contains(&f) {
+            return Err(bad("json is for attributes or resource_attributes"));
+        }
+        return Ok(format!("leasyd_sorted_json(\"{f}\")"));
+    }
+    if let Some(f) = g.strip_prefix("hash:") {
+        // One key per distinct attribute set, or per metric series.
+        return match f {
+            "attributes" | "resource_attributes" => Ok(format!("leasyd_hash(leasyd_sorted_json(\"{f}\"))")),
+            "series" if signal == "metrics" => Ok(SERIES_KEY.to_owned()),
+            "series" => Err(bad("hash:series is for metrics")),
+            _ => Err(bad("hash is for attributes, resource_attributes or series")),
+        };
     }
     field(signal, g)
+}
+
+/// One key per metric series: service, metric and both attribute maps.
+pub const SERIES_KEY: &str = "leasyd_hash(concat_ws('|', \"service\", \"metric_name\", \
+     leasyd_sorted_json(\"attributes\"), leasyd_sorted_json(\"resource_attributes\")))";
+
+/// Groups a query may return: `max_rows` (`PromQL`'s internal queries) or `MAX_ROWS`, at most
+/// `MAX_INTERNAL_ROWS`.
+#[must_use]
+pub fn row_cap(q: &Query) -> usize {
+    q.max_rows
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(MAX_ROWS)
+        .clamp(1, MAX_INTERNAL_ROWS)
+}
+
+/// A percentile's log-bucket histogram: rows of `g0.., b, n` over the inner projection (`{INNER}`,
+/// filled in later).
+fn histogram_sql(gcols: &[String], i: usize) -> String {
+    let bucket = format!(
+        "CASE WHEN x{i} > 0 THEN CAST(floor(ln(x{i}) / ln({HIST_BASE:?})) AS BIGINT) \
+         WHEN x{i} IS NOT NULL THEN {HIST_NONPOSITIVE} END"
+    );
+    let sel: Vec<String> = gcols.iter().cloned().chain([format!("{bucket} AS b")]).collect();
+    let by: Vec<String> = gcols.iter().cloned().chain(["b".to_owned()]).collect();
+    format!(
+        "SELECT {by}, count(*) AS n FROM (SELECT {sel} FROM ({{INNER}})) WHERE b IS NOT NULL GROUP BY {by}",
+        by = by.join(", "),
+        sel = sel.join(", "),
+    )
 }
 
 fn is_percentile(func: &str) -> Option<f64> {
@@ -389,6 +436,7 @@ fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
             histograms: vec![],
             groups: vec![],
             aggs: vec![],
+            cap: row_cap(q),
         });
     }
     let aggs = if q.aggs.is_empty() {
@@ -414,9 +462,9 @@ fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
             continue;
         }
         let pct = is_percentile(f);
-        if !(matches!(f, "sum" | "min" | "max" | "avg") || pct.is_some()) {
+        if !(matches!(f, "sum" | "min" | "max" | "avg" | "last") || pct.is_some()) {
             return Err(bad(format!(
-                "{f:?}: not supported by this engine yet (count, sum, min, max, avg, pNN)"
+                "{f:?}: not supported by this engine yet (count, sum, min, max, avg, last, pNN)"
             )));
         }
         let name = a
@@ -426,23 +474,17 @@ fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
         inner.push(format!("{} AS x{i}", as_double(&field(&q.signal, name)?)));
         match f {
             "avg" => outer.extend([format!("sum(x{i}) AS a{i}_sum"), format!("count(x{i}) AS a{i}_n")]),
-            _ if pct.is_some() => {
-                let bucket = format!(
-                    "CASE WHEN x{i} > 0 THEN CAST(floor(ln(x{i}) / ln({HIST_BASE:?})) AS BIGINT) \
-                     WHEN x{i} IS NOT NULL THEN {HIST_NONPOSITIVE} END"
-                );
-                let sel: Vec<String> = gcols.iter().cloned().chain([format!("{bucket} AS b")]).collect();
-                let by: Vec<String> = gcols.iter().cloned().chain(["b".to_owned()]).collect();
-                histograms.push((
-                    i,
-                    format!(
-                        "SELECT {by}, count(*) AS n FROM (SELECT {sel} FROM ({inner_q})) WHERE b IS NOT NULL GROUP BY {by}",
-                        by = by.join(", "),
-                        sel = sel.join(", "),
-                        inner_q = "{INNER}",
-                    ),
-                ));
+            // The value of the latest point that has one, and that point's time.
+            "last" => {
+                if !inner.iter().any(|c| c.ends_with(" AS _ts")) {
+                    inner.push("\"ts\" AS _ts".to_owned());
+                }
+                outer.extend([
+                    format!("last_value(x{i} ORDER BY _ts) FILTER (WHERE x{i} IS NOT NULL) AS a{i}"),
+                    format!("max(CASE WHEN x{i} IS NOT NULL THEN _ts END) AS a{i}_ts"),
+                ]);
             }
+            _ if pct.is_some() => histograms.push((i, histogram_sql(&gcols, i))),
             _ => outer.push(format!("{f}(x{i}) AS a{i}")),
         }
     }
@@ -470,6 +512,7 @@ fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
         histograms,
         groups: q.group_by.clone(),
         aggs,
+        cap: row_cap(q),
     })
 }
 

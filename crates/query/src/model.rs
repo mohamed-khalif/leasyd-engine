@@ -50,6 +50,13 @@ pub struct Query {
     /// Most aggregate groups returned (default 100).
     #[serde(default)]
     pub limit: Option<i64>,
+    /// Fold the answer to its first `collapse` group columns, counting the groups under each
+    /// (`groups`) and adding up counts and sums (e.g. series per metric).
+    #[serde(default)]
+    pub collapse: Option<i64>,
+    /// Most groups a query may return, above the API's 10,000 (set by `PromQL`, at most 50,000).
+    #[serde(default)]
+    pub max_rows: Option<i64>,
     /// The tenant (set by the API from the caller's credentials, never by the caller).
     #[serde(default)]
     pub tenant: Option<String>,

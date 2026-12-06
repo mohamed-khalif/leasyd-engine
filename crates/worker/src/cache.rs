@@ -25,7 +25,7 @@ use crate::{Output, Part, Reply, Request, Stores, Task};
 
 /// Changes whenever a cached answer could mean something else (bump it with any change to how
 /// queries compile or answers are encoded): old entries then simply stop matching.
-pub const VERSION: &str = "1";
+pub const VERSION: &str = "2";
 /// Files a worker works out at the same time.
 const PARALLEL: usize = 16;
 
@@ -84,6 +84,7 @@ fn key(tenant: &str, f: &FileRef, c: &Compiled) -> String {
         &format!("{:?}", f.range),
         &format!("{:?}/{:?}", f.row_groups, f.row_group_count),
         &c.sql,
+        &c.cap.to_string(),
     ] {
         h.update(part.as_bytes());
         h.update([0]);

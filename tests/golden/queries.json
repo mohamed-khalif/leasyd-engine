@@ -590,5 +590,141 @@
     }
    ]
   }
+ },
+ {
+  "name": "metrics_last_by_metric",
+  "files": [
+   "metrics.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "group_by": [
+    "metric_name"
+   ],
+   "aggs": [
+    {
+     "fn": "last",
+     "field": "value"
+    }
+   ],
+   "limit": 1000,
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
+ },
+ {
+  "name": "metrics_series_per_metric",
+  "files": [
+   "metrics.parquet",
+   "metrics.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "group_by": [
+    "metric_name",
+    "hash:series"
+   ],
+   "collapse": 1,
+   "limit": 1000,
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
+ },
+ {
+  "name": "metrics_attribute_sets_per_service",
+  "files": [
+   "metrics.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "group_by": [
+    "service",
+    "hash:attributes"
+   ],
+   "collapse": 1,
+   "limit": 1000,
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
+ },
+ {
+  "name": "metrics_by_resource_json",
+  "files": [
+   "metrics.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "group_by": [
+    "json:resource_attributes"
+   ],
+   "limit": 1000,
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
+ },
+ {
+  "name": "logs_last_severity_by_service",
+  "files": [
+   "logs.parquet",
+   "logs.parquet"
+  ],
+  "query": {
+   "group_by": [
+    "service"
+   ],
+   "aggs": [
+    {
+     "fn": "last",
+     "field": "severity_number"
+    },
+    {
+     "fn": "count"
+    }
+   ],
+   "limit": 1000,
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
+ },
+ {
+  "name": "logs_max_rows",
+  "files": [
+   "logs.parquet"
+  ],
+  "query": {
+   "group_by": [
+    "ts:10"
+   ],
+   "limit": 20000,
+   "max_rows": 20000,
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
+ },
+ {
+  "name": "spans_sum_collapse",
+  "files": [
+   "spans.parquet"
+  ],
+  "query": {
+   "signal": "traces",
+   "group_by": [
+    "service",
+    "name"
+   ],
+   "aggs": [
+    {
+     "fn": "count"
+    },
+    {
+     "fn": "sum",
+     "field": "duration_ns"
+    }
+   ],
+   "collapse": 1,
+   "limit": 1000,
+   "start": "2026-01-17T19:00:00Z",
+   "end": "2026-01-17T21:00:00Z"
+  }
  }
 ]
