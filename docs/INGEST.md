@@ -99,6 +99,11 @@ gave the same files and counts. Warm, inside the function: 7 days of files 8 ms 
 over 7 days 72 ms (205), one hour 8 ms (67). Queries through `obs-query` checked after the switch.
 Rollback: `infra/deploy-phase3.sh` without `ENGINE=rust`.
 
+Step 5 is done (2026-12-06): alerts and synthetics write to the write-ahead log (Leasyd
+`ingest.put_records` with `WAL_BUCKET`), new tenants get no Firehose streams (`INGEST_STREAMS=wal`),
+and the 15 tenant Firehose streams were deleted once an hour had passed without a record; synthetics
+data kept arriving after. The CloudWatch metrics and logs endpoints were retired the same day.
+
 Steps 2 and 3 are deployed: the compaction dispatcher and workers run Rust since 2026-12-06 19:51
 (`infra/deploy-phase2.sh` with `ENGINE=rust`; the summaries backfill stays on the Python worker as
 `obs-summaries-backfill`). The first hour compacted by Rust: 3 workers, no errors, the same rows as
