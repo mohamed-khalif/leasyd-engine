@@ -29,6 +29,8 @@ pub struct Output {
     pub histograms: Vec<(usize, SchemaRef, Vec<RecordBatch>)>,
     /// The worker had more rows than it may return.
     pub truncated: bool,
+    /// Counters: each cumulative series' first and last point (see `leasyd_query::counters`).
+    pub edges: Option<(SchemaRef, Vec<RecordBatch>)>,
 }
 
 /// What a worker Lambda returns.
@@ -40,6 +42,9 @@ pub struct Reply {
     /// Histograms as base64 Arrow IPC, by aggregate index.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub histograms: Vec<(usize, String)>,
+    /// Counters' edges as base64 Arrow IPC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edges: Option<String>,
     /// The worker had more rows than it may return.
     #[serde(default)]
     pub truncated: bool,
@@ -93,6 +98,12 @@ impl Output {
                 .map(|(i, _, b)| (*i, crate::json::rows(b)))
                 .collect(),
             truncated: self.truncated,
+            edges: self.edges.as_ref().map(|(s, b)| {
+                (
+                    s.fields().iter().map(|f| f.name().clone()).collect(),
+                    crate::json::rows(b),
+                )
+            }),
             ..Partial::default()
         }
     }
@@ -106,6 +117,7 @@ impl Output {
                 .iter()
                 .map(|(i, s, b)| Ok((*i, ipc(s, b)?)))
                 .collect::<Result<_, QueryError>>()?,
+            edges: self.edges.as_ref().map(|(s, b)| ipc(s, b)).transpose()?,
             truncated: self.truncated,
             ..Reply::default()
         })
@@ -124,11 +136,13 @@ impl Reply {
             .iter()
             .map(|(i, text)| from_ipc(text).map(|(s, b)| (*i, s, b)))
             .collect::<Result<_, _>>()?;
+        let edges = self.edges.as_deref().map(from_ipc).transpose()?;
         Ok(Output {
             schema,
             main,
             histograms,
             truncated: self.truncated,
+            edges,
         })
     }
 

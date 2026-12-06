@@ -726,5 +726,267 @@
    "start": "2026-01-17T19:00:00Z",
    "end": "2026-01-17T21:00:00Z"
   }
+ },
+ {
+  "name": "counters_increase_by_metric",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "sum"
+    }
+   ],
+   "group_by": [
+    "metric_name"
+   ],
+   "aggs": [
+    {
+     "fn": "increase",
+     "field": "value"
+    }
+   ],
+   "limit": 1000
+  }
+ },
+ {
+  "name": "counters_increase_one_file",
+  "files": [
+   "counters_a.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "sum"
+    }
+   ],
+   "group_by": [
+    "metric_name"
+   ],
+   "aggs": [
+    {
+     "fn": "increase",
+     "field": "value"
+    }
+   ],
+   "limit": 1000
+  }
+ },
+ {
+  "name": "counters_increase_by_service_5m",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "sum"
+    }
+   ],
+   "group_by": [
+    "service",
+    "ts:300"
+   ],
+   "aggs": [
+    {
+     "fn": "increase",
+     "field": "value"
+    },
+    {
+     "fn": "count"
+    }
+   ],
+   "limit": 1000
+  }
+ },
+ {
+  "name": "counters_histogram_count_and_sum",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "histogram"
+    }
+   ],
+   "group_by": [
+    "metric_name"
+   ],
+   "aggs": [
+    {
+     "fn": "increase",
+     "field": "count"
+    },
+    {
+     "fn": "increase",
+     "field": "sum"
+    }
+   ],
+   "limit": 1000
+  }
+ },
+ {
+  "name": "counters_increase_by_series",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "sum"
+    }
+   ],
+   "group_by": [
+    "metric_name",
+    "json:attributes"
+   ],
+   "aggs": [
+    {
+     "fn": "increase",
+     "field": "value"
+    }
+   ],
+   "limit": 1000
+  }
+ },
+ {
+  "name": "counters_buckets_by_metric",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "histogram"
+    }
+   ],
+   "group_by": [
+    "metric_name"
+   ],
+   "aggs": [
+    {
+     "fn": "buckets"
+    }
+   ],
+   "limit": 1000
+  }
+ },
+ {
+  "name": "counters_buckets_by_service",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "histogram"
+    }
+   ],
+   "group_by": [
+    "service"
+   ],
+   "aggs": [
+    {
+     "fn": "buckets"
+    }
+   ],
+   "limit": 1000
+  }
+ },
+ {
+  "name": "counters_buckets_all",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "histogram"
+    }
+   ],
+   "aggs": [
+    {
+     "fn": "buckets"
+    }
+   ]
+  }
+ },
+ {
+  "name": "counters_last_gauge",
+  "files": [
+   "counters_a.parquet",
+   "counters_b.parquet"
+  ],
+  "query": {
+   "signal": "metrics",
+   "start": "2026-11-19T10:00:00Z",
+   "end": "2026-11-19T12:00:00Z",
+   "where": [
+    {
+     "field": "metric_type",
+     "op": "=",
+     "value": "gauge"
+    }
+   ],
+   "group_by": [
+    "metric_name"
+   ],
+   "aggs": [
+    {
+     "fn": "last",
+     "field": "value"
+    }
+   ],
+   "limit": 1000
+  }
  }
 ]

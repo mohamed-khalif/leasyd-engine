@@ -19,7 +19,7 @@ use leasyd_coordinator::answer;
 use leasyd_index::IndexCache;
 use leasyd_lambda::{LambdaWorkers, env, index_prefix, results_store, valid_tenant};
 use leasyd_query::plan::TARGET_BYTES_PER_WORKER;
-use leasyd_query::{FileRef, Query, QueryError, plan_chunks};
+use leasyd_query::{FileRef, Query, QueryError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -122,7 +122,7 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Value>) -> Result<Value, Error> {
     let t_index = t_index.elapsed();
     let t1 = Instant::now();
     let max = max_workers.unwrap_or(ctx.max_workers).clamp(1, ctx.max_workers);
-    let workers = plan_chunks(&files, max, ctx.target_bytes).len();
+    let workers = leasyd_coordinator::plan(&query, &files, max, ctx.target_bytes).map_or(0, |c| c.len());
     let result = answer(&tenant, &query, &files, max, ctx.target_bytes, &ctx.workers).await;
     let answer = match result {
         Ok(a) => a,

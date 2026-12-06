@@ -3,6 +3,7 @@
 //! coordinator do that.
 
 pub mod compile;
+pub mod counters;
 pub mod merge;
 pub mod model;
 pub mod plan;

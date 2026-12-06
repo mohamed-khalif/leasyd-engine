@@ -9,6 +9,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::QueryError;
+use crate::counters;
 use crate::model::{Agg, Condition, Query};
 
 /// Search results and aggregate groups a worker returns (and the most a query returns).
@@ -95,6 +96,17 @@ pub struct Compiled {
     pub aggs: Vec<Agg>,
     /// Rows a worker may return (`row_cap`); more and its answer is marked truncated.
     pub cap: usize,
+    /// For counters (`increase`, `buckets`): SQL giving each cumulative series' first and last point
+    /// in a worker's files (see `counters`).
+    pub edges: Option<String>,
+}
+
+impl Compiled {
+    /// Whether workers must each hold a run of time, merged in time order (counters' rises).
+    #[must_use]
+    pub fn contiguous(&self) -> bool {
+        self.edges.is_some()
+    }
 }
 
 /// Search or aggregate.
@@ -107,6 +119,8 @@ pub enum Kind {
     },
     /// Groups and their aggregates.
     Aggregate,
+    /// Metric histograms: rows of `g<j>.., le, c` (see `counters::buckets_sql`).
+    Buckets,
 }
 
 fn bad(msg: impl Into<String>) -> QueryError {
@@ -421,6 +435,72 @@ pub fn compile_inside_range(q: &Query) -> Result<Compiled, QueryError> {
     compile_for(q, false)
 }
 
+/// The SQL pieces of an aggregate query: the inner projection (groups `g<i>`, each aggregate's
+/// field as a number `x<i>`, rises `_inc<i>`), the outer aggregates, percentile histograms, and the
+/// `increase` aggregates (index, field expression).
+#[derive(Default)]
+struct Parts {
+    inner: Vec<String>,
+    outer: Vec<String>,
+    histograms: Vec<(usize, String)>,
+    increases: Vec<(usize, String)>,
+}
+
+fn add_aggs(q: &Query, aggs: &[Agg], gcols: &[String], p: &mut Parts) -> Result<(), QueryError> {
+    for (i, a) in aggs.iter().enumerate() {
+        let f = a.func.as_str();
+        if f == "count" {
+            p.outer.push(format!("count(*) AS a{i}"));
+            continue;
+        }
+        if f == "increase" {
+            let name = a.field.as_deref().unwrap_or_default();
+            if q.signal != "metrics" || !counters::INCREASE_FIELDS.contains(&name) {
+                return Err(bad(format!(
+                    "increase is for metrics, of one of {:?}",
+                    counters::INCREASE_FIELDS
+                )));
+            }
+            let x = as_double(&format!("\"{name}\""));
+            p.inner
+                .push(format!("{} AS _inc{i}", counters::increase_expr(&x)));
+            p.outer.push(format!("sum(_inc{i}) AS a{i}"));
+            p.increases.push((i, x));
+            continue;
+        }
+        let pct = is_percentile(f);
+        if !(matches!(f, "sum" | "min" | "max" | "avg" | "last") || pct.is_some()) {
+            return Err(bad(format!(
+                "unknown aggregate {f:?}; one of count, sum, min, max, avg, last, increase, buckets or a percentile pNN"
+            )));
+        }
+        let name = a
+            .field
+            .as_deref()
+            .ok_or_else(|| bad(format!("{f} needs a field")))?;
+        p.inner
+            .push(format!("{} AS x{i}", as_double(&field(&q.signal, name)?)));
+        match f {
+            "avg" => p
+                .outer
+                .extend([format!("sum(x{i}) AS a{i}_sum"), format!("count(x{i}) AS a{i}_n")]),
+            // The value of the latest point that has one, and that point's time.
+            "last" => {
+                if !p.inner.iter().any(|c| c.ends_with(" AS _ts")) {
+                    p.inner.push("\"ts\" AS _ts".to_owned());
+                }
+                p.outer.extend([
+                    format!("last_value(x{i} ORDER BY _ts) FILTER (WHERE x{i} IS NOT NULL) AS a{i}"),
+                    format!("max(CASE WHEN x{i} IS NOT NULL THEN _ts END) AS a{i}_ts"),
+                ]);
+            }
+            _ if pct.is_some() => p.histograms.push((i, histogram_sql(gcols, i))),
+            _ => p.outer.push(format!("{f}(x{i}) AS a{i}")),
+        }
+    }
+    Ok(())
+}
+
 fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
     columns(&q.signal)?;
     let filter = where_sql(q, with_time)?;
@@ -437,6 +517,7 @@ fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
             groups: vec![],
             aggs: vec![],
             cap: row_cap(q),
+            edges: None,
         });
     }
     let aggs = if q.aggs.is_empty() {
@@ -447,49 +528,50 @@ fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
     } else {
         q.aggs.clone()
     };
-    // Inner projection: the groups (g<i>) and each aggregate's field as a number (x<i>).
-    let mut inner: Vec<String> = Vec::new();
-    for (i, g) in q.group_by.iter().enumerate() {
-        inner.push(format!("{} AS g{i}", group_expr(&q.signal, g)?));
+    let gexprs: Vec<String> = q
+        .group_by
+        .iter()
+        .map(|g| group_expr(&q.signal, g))
+        .collect::<Result<_, _>>()?;
+    if aggs.iter().any(|a| a.func == "buckets") {
+        if q.signal != "metrics" || aggs.len() != 1 {
+            return Err(bad("buckets is for metrics, and the only aggregate of its query"));
+        }
+        return Ok(Compiled {
+            kind: Kind::Buckets,
+            sql: counters::buckets_sql(&gexprs, &filter),
+            histograms: vec![],
+            groups: q.group_by.clone(),
+            aggs,
+            cap: row_cap(q),
+            edges: Some(counters::buckets_edges_sql(&gexprs, &filter)),
+        });
     }
     let gcols: Vec<String> = (0..q.group_by.len()).map(|i| format!("g{i}")).collect();
-    let mut outer: Vec<String> = gcols.clone();
-    let mut histograms = Vec::new();
-    for (i, a) in aggs.iter().enumerate() {
-        let f = a.func.as_str();
-        if f == "count" {
-            outer.push(format!("count(*) AS a{i}"));
-            continue;
-        }
-        let pct = is_percentile(f);
-        if !(matches!(f, "sum" | "min" | "max" | "avg" | "last") || pct.is_some()) {
-            return Err(bad(format!(
-                "{f:?}: not supported by this engine yet (count, sum, min, max, avg, last, pNN)"
-            )));
-        }
-        let name = a
-            .field
-            .as_deref()
-            .ok_or_else(|| bad(format!("{f} needs a field")))?;
-        inner.push(format!("{} AS x{i}", as_double(&field(&q.signal, name)?)));
-        match f {
-            "avg" => outer.extend([format!("sum(x{i}) AS a{i}_sum"), format!("count(x{i}) AS a{i}_n")]),
-            // The value of the latest point that has one, and that point's time.
-            "last" => {
-                if !inner.iter().any(|c| c.ends_with(" AS _ts")) {
-                    inner.push("\"ts\" AS _ts".to_owned());
-                }
-                outer.extend([
-                    format!("last_value(x{i} ORDER BY _ts) FILTER (WHERE x{i} IS NOT NULL) AS a{i}"),
-                    format!("max(CASE WHEN x{i} IS NOT NULL THEN _ts END) AS a{i}_ts"),
-                ]);
-            }
-            _ if pct.is_some() => histograms.push((i, histogram_sql(&gcols, i))),
-            _ => outer.push(format!("{f}(x{i}) AS a{i}")),
-        }
-    }
+    let mut p = Parts {
+        inner: gexprs
+            .iter()
+            .enumerate()
+            .map(|(i, g)| format!("{g} AS g{i}"))
+            .collect(),
+        outer: gcols.clone(),
+        ..Parts::default()
+    };
+    add_aggs(q, &aggs, &gcols, &mut p)?;
+    let Parts {
+        inner,
+        outer,
+        histograms,
+        increases,
+    } = p;
+    // Rises need each series' previous point: the series key (_s) for the window.
+    let source = if increases.is_empty() {
+        format!("t WHERE {filter}")
+    } else {
+        format!("(SELECT *, {SERIES_KEY} AS _s FROM t WHERE {filter})")
+    };
     let inner_sql = format!(
-        "SELECT {} FROM t WHERE {filter}",
+        "SELECT {} FROM {source}",
         if inner.is_empty() {
             "1 AS one".to_owned()
         } else {
@@ -513,6 +595,7 @@ fn compile_for(q: &Query, with_time: bool) -> Result<Compiled, QueryError> {
         groups: q.group_by.clone(),
         aggs,
         cap: row_cap(q),
+        edges: (!increases.is_empty()).then(|| counters::edges_sql(&gexprs, &increases, &filter)),
     })
 }
 

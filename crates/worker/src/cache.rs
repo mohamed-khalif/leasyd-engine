@@ -134,6 +134,16 @@ pub async fn handle_cached<C: Cache>(
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("parquet"))
     };
+    // Counters need each series' points together, and their edges per worker: one run over all
+    // the files, not cached per file.
+    if full.contiguous() {
+        let task = Task {
+            signal,
+            files: req.files.iter().filter(parquet).map(part).collect(),
+            compiled: full,
+        };
+        return Ok((crate::run(&task, stores).await?, CacheStats::default()));
+    }
     let (cacheable, other): (Vec<&FileRef>, Vec<&FileRef>) = req
         .files
         .iter()
@@ -244,5 +254,6 @@ fn combine(outputs: Vec<Output>, c: &Compiled) -> Result<Output, QueryError> {
         main,
         histograms,
         truncated,
+        edges: None,
     })
 }

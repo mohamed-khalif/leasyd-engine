@@ -64,6 +64,7 @@ pub async fn handle(req: &Request, stores: &Stores) -> Result<Output, QueryError
             main: vec![],
             histograms: vec![],
             truncated: false,
+            edges: None,
         });
     }
     run(
@@ -85,6 +86,7 @@ pub fn empty_output() -> Output {
         main: vec![],
         histograms: vec![],
         truncated: false,
+        edges: None,
     }
 }
 
@@ -140,10 +142,19 @@ pub async fn run(task: &Task, stores: &Stores) -> Result<Output, QueryError> {
         let hs: arrow::datatypes::SchemaRef = Arc::new(df.schema().as_arrow().clone());
         histograms.push((*i, hs, df.collect().await.map_err(engine)?));
     }
+    let edges = match &task.compiled.edges {
+        Some(sql) => {
+            let df = ctx.sql(sql).await.map_err(engine)?;
+            let es: arrow::datatypes::SchemaRef = Arc::new(df.schema().as_arrow().clone());
+            Some((es, df.collect().await.map_err(engine)?))
+        }
+        None => None,
+    };
     Ok(Output {
         schema,
         main,
         histograms,
         truncated,
+        edges,
     })
 }

@@ -39,7 +39,25 @@ pub async fn answer<W: Workers>(
     target_bytes: u64,
     workers: &W,
 ) -> Result<Answer, QueryError> {
-    answer_chunks(tenant, q, plan_chunks(files, max_workers, target_bytes), workers).await
+    answer_chunks(tenant, q, plan(q, files, max_workers, target_bytes)?, workers).await
+}
+
+/// The workers' chunks for a query: by size, or for counters runs of time (see
+/// `leasyd_query::plan::plan_chunks_contiguous`).
+///
+/// # Errors
+/// A query that doesn't compile.
+pub fn plan(
+    q: &Query,
+    files: &[FileRef],
+    max_workers: usize,
+    target_bytes: u64,
+) -> Result<Vec<Vec<FileRef>>, QueryError> {
+    Ok(if compile(q)?.contiguous() {
+        leasyd_query::plan::plan_chunks_contiguous(files, max_workers, target_bytes)
+    } else {
+        plan_chunks(files, max_workers, target_bytes)
+    })
 }
 
 /// Answers a query with one worker per given chunk of files (a plan the caller made).

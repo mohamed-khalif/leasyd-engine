@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use crate::QueryError;
 use crate::compile::{Compiled, HIST_BASE, HIST_NONPOSITIVE, Kind, row_cap};
-use crate::model::Query;
+use crate::counters::{EdgeRows, HistPoint, Seen, bucket_rise, le_key, rise};
+use crate::model::{Agg, Query};
 
 /// One worker's answer to its share of the files (what a worker Lambda returns, as JSON).
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -22,6 +23,10 @@ pub struct Partial {
     pub histograms: Vec<(usize, Vec<Vec<Value>>)>,
     /// The worker had more rows than it may return.
     pub truncated: bool,
+    /// Counters: each cumulative series' first and last point in the worker's files (columns,
+    /// rows), to add the rises between workers (see `counters`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edges: Option<(Vec<String>, Vec<Vec<Value>>)>,
     /// Files answered from the result cache.
     #[serde(default)]
     pub cache_hits: usize,
@@ -149,11 +154,60 @@ fn number(x: f64) -> Value {
     Value::from(x)
 }
 
+fn text(v: &Value) -> String {
+    v.as_str().map_or_else(|| v.to_string(), str::to_owned)
+}
+
+/// Metric histograms: per group, `{le: count}` added up across workers, plus each cumulative
+/// series' rise between consecutive workers; groups in the order first seen.
+fn merge_buckets(c: &Compiled, partials: &[Partial]) -> Vec<Vec<Value>> {
+    let ng = c.groups.len();
+    let mut groups: Groups<BTreeMap<String, f64>> = Groups::new();
+    for p in partials {
+        let idx = column_index(p);
+        for r in &p.rows {
+            let col = |name: &str| idx.get(name).map_or(Value::Null, |&j| r[j].clone());
+            let h = groups.slot((0..ng).map(|g| col(&format!("g{g}"))).collect(), BTreeMap::new);
+            *h.entry(le_key(&col("le"))).or_insert(0.0) += f(&col("c")).unwrap_or(0.0);
+        }
+    }
+    let mut seen: Seen<HistPoint> = Seen::default();
+    for (columns, rows) in partials.iter().filter_map(|p| p.edges.as_ref()) {
+        for e in EdgeRows::new(columns, rows).each() {
+            let (s, first_ts, last_ts) = (text(&e("s")), text(&e("first_ts")), text(&e("last_ts")));
+            if let Some(prev) = seen.before(&s, &first_ts) {
+                let h = groups.slot((0..ng).map(|g| e(&format!("g{g}"))).collect(), BTreeMap::new);
+                for (le, c) in bucket_rise(&(e("f0"), e("fb0"), e("fn0")), prev) {
+                    *h.entry(le).or_insert(0.0) += c;
+                }
+            }
+            seen.update(s, last_ts, (e("l0"), e("lb0"), e("ln0")));
+        }
+    }
+    groups
+        .order
+        .into_iter()
+        .map(|(mut key, buckets)| {
+            let mut sorted: Vec<(String, f64)> = buckets.into_iter().collect();
+            let bound = |le: &str| le.parse::<f64>().unwrap_or(f64::INFINITY);
+            sorted.sort_by(|a, b| bound(&a.0).total_cmp(&bound(&b.0)));
+            key.push(Value::Object(
+                sorted.into_iter().map(|(le, c)| (le, number(c))).collect(),
+            ));
+            key
+        })
+        .collect()
+}
+
 fn merge_rows(q: &Query, c: &Compiled, partials: &[Partial]) -> Result<Answer, QueryError> {
     if let Kind::Search { limit } = c.kind {
         return Ok(merge_search(partials, limit));
     }
-    let mut rows = merge_groups(c, partials);
+    let mut rows = if c.kind == Kind::Buckets {
+        merge_buckets(c, partials)
+    } else {
+        merge_groups(c, partials)
+    };
     let mut groups = c.groups.clone();
     if let Some(n) = q.collapse {
         let n = usize::try_from(n).ok().filter(|&n| n < groups.len());
@@ -227,89 +281,145 @@ fn merge_search(partials: &[Partial], limit: usize) -> Answer {
     }
 }
 
+/// Groups by key, in the order first seen (as the current engine's dict).
+struct Groups<T> {
+    order: Vec<(Vec<Value>, T)>,
+    index: HashMap<String, usize>,
+}
+
+impl<T> Groups<T> {
+    fn new() -> Self {
+        Self {
+            order: Vec::new(),
+            index: HashMap::new(),
+        }
+    }
+
+    /// The group's accumulator, made with `fresh` the first time the key is seen.
+    fn slot(&mut self, key: Vec<Value>, fresh: impl FnOnce() -> T) -> &mut T {
+        let text = serde_json::to_string(&key).unwrap_or_default();
+        let at = *self.index.entry(text).or_insert_with(|| {
+            self.order.push((key, fresh()));
+            self.order.len() - 1
+        });
+        &mut self.order[at].1
+    }
+}
+
+fn fresh_accs(c: &Compiled) -> Vec<Acc> {
+    c.aggs
+        .iter()
+        .map(|a| match a.func.as_str() {
+            "count" => Acc::Count(0),
+            "sum" | "increase" => Acc::Sum(None),
+            "min" => Acc::Min(None),
+            "max" => Acc::Max(None),
+            "avg" => Acc::Avg(0.0, 0),
+            "last" => Acc::Last(None),
+            _ => Acc::Hist(BTreeMap::new()),
+        })
+        .collect()
+}
+
+/// Adds one worker row's aggregates (`a<k>`, `a<k>_sum` ...) into a group's accumulators.
+fn add_row(accs: &mut [Acc], col: &dyn Fn(&str) -> Value) {
+    for (k, acc) in accs.iter_mut().enumerate() {
+        let a = || col(&format!("a{k}"));
+        match acc {
+            Acc::Count(n) => *n += i(&a()),
+            Acc::Sum(v) => *v = f(&a()).map(|x| v.unwrap_or(0.0) + x).or(*v),
+            Acc::Min(v) => *v = f(&a()).map(|x| v.map_or(x, |m| m.min(x))).or(*v),
+            Acc::Max(v) => *v = f(&a()).map(|x| v.map_or(x, |m| m.max(x))).or(*v),
+            Acc::Avg(s, n) => {
+                *s += f(&col(&format!("a{k}_sum"))).unwrap_or(0.0);
+                *n += i(&col(&format!("a{k}_n")));
+            }
+            Acc::Last(v) => {
+                if let Some(t) = col(&format!("a{k}_ts")).as_str()
+                    && v.as_ref().is_none_or(|(_, seen)| t > seen.as_str())
+                {
+                    *v = Some((a(), t.to_owned()));
+                }
+            }
+            Acc::Hist(_) => {}
+        }
+    }
+}
+
+/// Counters: each series' rise between consecutive workers, added to the group of the later
+/// worker's first point.
+fn stitch_increases(c: &Compiled, partials: &[Partial], groups: &mut Groups<Vec<Acc>>) {
+    let ng = c.groups.len();
+    let inc: Vec<usize> = (0..c.aggs.len())
+        .filter(|&k| c.aggs[k].func == "increase")
+        .collect();
+    if inc.is_empty() {
+        return;
+    }
+    let mut seen: Seen<Vec<Option<f64>>> = Seen::default();
+    for (columns, rows) in partials.iter().filter_map(|p| p.edges.as_ref()) {
+        for e in EdgeRows::new(columns, rows).each() {
+            let (s, first_ts, last_ts) = (text(&e("s")), text(&e("first_ts")), text(&e("last_ts")));
+            if let Some(prev) = seen.before(&s, &first_ts) {
+                let accs = groups.slot((0..ng).map(|g| e(&format!("g{g}"))).collect(), || fresh_accs(c));
+                for (j, &k) in inc.iter().enumerate() {
+                    if let (Some(x), Some(p)) = (f(&e(&format!("f{k}"))), prev[j])
+                        && let Acc::Sum(v) = &mut accs[k]
+                    {
+                        *v = Some(v.unwrap_or(0.0) + rise(x, p));
+                    }
+                }
+            }
+            let lasts = inc.iter().map(|k| f(&e(&format!("l{k}")))).collect();
+            seen.update(s, last_ts, lasts);
+        }
+    }
+}
+
+fn finish(a: &Agg, acc: Acc) -> Value {
+    match acc {
+        Acc::Count(n) => Value::from(n),
+        Acc::Sum(v) | Acc::Min(v) | Acc::Max(v) => v.map_or(Value::Null, Value::from),
+        Acc::Avg(s, n) => {
+            if n > 0 {
+                Value::from(s / as_float(n))
+            } else {
+                Value::Null
+            }
+        }
+        Acc::Last(v) => v.map_or(Value::Null, |(x, _)| x),
+        Acc::Hist(h) => {
+            let p = a.func[1..].parse::<f64>().unwrap_or(50.0) / 100.0;
+            percentile(&h, p).map_or(Value::Null, Value::from)
+        }
+    }
+}
+
 /// Aggregates: groups added up across workers, in the order first seen (as the current engine's dict).
 fn merge_groups(c: &Compiled, partials: &[Partial]) -> Vec<Vec<Value>> {
     let ng = c.groups.len();
-    let fresh = || -> Vec<Acc> {
-        c.aggs
-            .iter()
-            .map(|a| match a.func.as_str() {
-                "count" => Acc::Count(0),
-                "sum" => Acc::Sum(None),
-                "min" => Acc::Min(None),
-                "max" => Acc::Max(None),
-                "avg" => Acc::Avg(0.0, 0),
-                "last" => Acc::Last(None),
-                _ => Acc::Hist(BTreeMap::new()),
-            })
-            .collect()
-    };
-    let mut order: Vec<(Vec<Value>, Vec<Acc>)> = Vec::new();
-    let mut index: HashMap<String, usize> = HashMap::new();
-    let mut slot = |key: Vec<Value>, order: &mut Vec<(Vec<Value>, Vec<Acc>)>| -> usize {
-        let text = serde_json::to_string(&key).unwrap_or_default();
-        *index.entry(text).or_insert_with(|| {
-            order.push((key, fresh()));
-            order.len() - 1
-        })
-    };
+    let mut groups: Groups<Vec<Acc>> = Groups::new();
     for p in partials {
         let idx = column_index(p);
-        let col = |r: &Vec<Value>, name: &str| idx.get(name).map_or(Value::Null, |&j| r[j].clone());
         for r in &p.rows {
-            let s = slot((0..ng).map(|g| col(r, &format!("g{g}"))).collect(), &mut order);
-            for (k, acc) in order[s].1.iter_mut().enumerate() {
-                let a = || col(r, &format!("a{k}"));
-                match acc {
-                    Acc::Count(n) => *n += i(&a()),
-                    Acc::Sum(v) => *v = f(&a()).map(|x| v.unwrap_or(0.0) + x).or(*v),
-                    Acc::Min(v) => *v = f(&a()).map(|x| v.map_or(x, |m| m.min(x))).or(*v),
-                    Acc::Max(v) => *v = f(&a()).map(|x| v.map_or(x, |m| m.max(x))).or(*v),
-                    Acc::Avg(s, n) => {
-                        *s += f(&col(r, &format!("a{k}_sum"))).unwrap_or(0.0);
-                        *n += i(&col(r, &format!("a{k}_n")));
-                    }
-                    Acc::Last(v) => {
-                        if let Some(t) = col(r, &format!("a{k}_ts")).as_str()
-                            && v.as_ref().is_none_or(|(_, seen)| t > seen.as_str())
-                        {
-                            *v = Some((a(), t.to_owned()));
-                        }
-                    }
-                    Acc::Hist(_) => {}
-                }
-            }
+            let col = |name: &str| idx.get(name).map_or(Value::Null, |&j| r[j].clone());
+            let accs = groups.slot((0..ng).map(|g| col(&format!("g{g}"))).collect(), || fresh_accs(c));
+            add_row(accs, &col);
         }
         for (k, rows) in &p.histograms {
             for r in rows {
-                let s = slot(r[..ng].to_vec(), &mut order);
-                if let Acc::Hist(h) = &mut order[s].1[*k] {
+                if let Acc::Hist(h) = &mut groups.slot(r[..ng].to_vec(), || fresh_accs(c))[*k] {
                     *h.entry(i(&r[ng])).or_insert(0) += i(&r[ng + 1]);
                 }
             }
         }
     }
-    order
+    stitch_increases(c, partials, &mut groups);
+    groups
+        .order
         .into_iter()
         .map(|(mut out, accs)| {
-            for (a, acc) in c.aggs.iter().zip(accs) {
-                out.push(match acc {
-                    Acc::Count(n) => Value::from(n),
-                    Acc::Sum(v) | Acc::Min(v) | Acc::Max(v) => v.map_or(Value::Null, Value::from),
-                    Acc::Avg(s, n) => {
-                        if n > 0 {
-                            Value::from(s / as_float(n))
-                        } else {
-                            Value::Null
-                        }
-                    }
-                    Acc::Last(v) => v.map_or(Value::Null, |(x, _)| x),
-                    Acc::Hist(h) => {
-                        let p = a.func[1..].parse::<f64>().unwrap_or(50.0) / 100.0;
-                        percentile(&h, p).map_or(Value::Null, Value::from)
-                    }
-                });
-            }
+            out.extend(c.aggs.iter().zip(accs).map(|(a, acc)| finish(a, acc)));
             out
         })
         .collect()
