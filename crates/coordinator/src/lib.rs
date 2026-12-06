@@ -6,12 +6,42 @@ use std::future::Future;
 
 use futures::future::try_join_all;
 use leasyd_query::{Answer, FileRef, Partial, Query, QueryError, compile, merge, plan_chunks};
+use leasyd_worker::sql::{SqlAnswer, SqlRequest};
 use leasyd_worker::{Request, Stores};
 
 /// Something that runs worker requests.
 pub trait Workers: Sync {
     /// Runs one worker request.
     fn run(&self, req: Request) -> impl Future<Output = Result<Partial, QueryError>> + Send;
+    /// Runs one SQL request.
+    fn run_sql(&self, req: SqlRequest) -> impl Future<Output = Result<SqlAnswer, QueryError>> + Send;
+}
+
+/// Most files one SQL query may read.
+pub const SQL_MAX_FILES: usize = 4_000;
+/// Most bytes one SQL query may read.
+pub const SQL_MAX_BYTES: u64 = 1 << 30;
+
+/// Answers a SQL query (its files already found per table), within the SQL limits.
+///
+/// # Errors
+/// A refused query, too much to read, or the query failing.
+pub async fn answer_sql<W: Workers>(req: SqlRequest, workers: &W) -> Result<SqlAnswer, QueryError> {
+    leasyd_worker::sql::check(&req.sql)?;
+    let count: usize = req.tables.values().map(Vec::len).sum();
+    let size: u64 = req.tables.values().flatten().map(|f| f.size_bytes).sum();
+    if count > SQL_MAX_FILES {
+        return Err(QueryError::Bad(format!(
+            "this time range has {count} files to read (at most {SQL_MAX_FILES}); choose a shorter time range"
+        )));
+    }
+    if size > SQL_MAX_BYTES {
+        return Err(QueryError::Bad(format!(
+            "this would read {} MB (at most 1,024 MB); choose a shorter time range",
+            size >> 20
+        )));
+    }
+    workers.run_sql(req).await
 }
 
 /// Workers in this process, reading files through these stores.
@@ -26,6 +56,10 @@ impl Workers for LocalWorkers {
         leasyd_worker::handle(&req, &self.stores)
             .await
             .map(|o| o.to_partial())
+    }
+
+    async fn run_sql(&self, req: SqlRequest) -> Result<SqlAnswer, QueryError> {
+        leasyd_worker::sql::run(&req, &self.stores).await
     }
 }
 

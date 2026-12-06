@@ -10,7 +10,8 @@ use leasyd_lambda::{TenantS3, result_key, results_store, valid_tenant};
 use leasyd_query::QueryError;
 use leasyd_worker::Request;
 use leasyd_worker::cache::{StoreCache, handle_cached};
-use object_store::ObjectStore;
+use leasyd_worker::sql::SqlRequest;
+use object_store::{ObjectStore, ObjectStoreExt};
 use serde_json::{Value, json};
 
 type Results = (Arc<dyn ObjectStore>, String);
@@ -30,6 +31,10 @@ async fn handle(
         tokio::time::sleep(WARM_HOLD).await;
         return Ok(json!({"warm": true}));
     }
+    if event.payload.get("sql").is_some() {
+        let req: SqlRequest = serde_json::from_value(event.payload)?;
+        return handle_sql(s3, results, req).await;
+    }
     let req: Request = serde_json::from_value(event.payload)?;
     if !valid_tenant(&req.tenant) {
         return Ok(json!({"error": "bad tenant"}));
@@ -47,6 +52,44 @@ async fn handle(
                 ..reply
             };
             Ok(serde_json::to_value(reply)?)
+        }
+        Err(QueryError::Bad(msg)) => Ok(json!({"error": msg})),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// A SQL request: the answer, or where it was put when too big for a Lambda response.
+async fn handle_sql(s3: &TenantS3, results: &Results, req: SqlRequest) -> Result<Value, Error> {
+    if !valid_tenant(&req.tenant) {
+        return Ok(json!({"error": "bad tenant"}));
+    }
+    let mut buckets: Vec<String> = req
+        .tables
+        .values()
+        .flatten()
+        .filter_map(|f| {
+            f.file_path
+                .strip_prefix("s3://")?
+                .split('/')
+                .next()
+                .map(str::to_owned)
+        })
+        .collect();
+    buckets.sort();
+    buckets.dedup();
+    let stores = s3.stores_for(&req.tenant, buckets).await?;
+    match leasyd_worker::sql::run(&req, &stores).await {
+        Ok(answer) => {
+            let body = serde_json::to_vec(&answer)?;
+            if body.len() <= leasyd_worker::wire::MAX_INLINE_BYTES {
+                return Ok(serde_json::from_slice(&body)?);
+            }
+            let key = result_key(&req.tenant);
+            results
+                .0
+                .put(&object_store::path::Path::from(key.as_str()), body.into())
+                .await?;
+            Ok(json!({"location": format!("{}/{key}", results.1)}))
         }
         Err(QueryError::Bad(msg)) => Ok(json!({"error": msg})),
         Err(e) => Err(e.into()),

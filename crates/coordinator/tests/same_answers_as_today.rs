@@ -29,6 +29,13 @@ impl Workers for Cached {
             .await
             .map(|(o, _)| o.to_partial())
     }
+
+    async fn run_sql(
+        &self,
+        req: leasyd_worker::sql::SqlRequest,
+    ) -> Result<leasyd_worker::sql::SqlAnswer, QueryError> {
+        leasyd_worker::sql::run(&req, &Vec::new()).await
+    }
 }
 
 /// The fixtures' time spans, as the index lookup would give them.

@@ -3,6 +3,7 @@
 //! ```json
 //! {"tenant": "acme", "query": {...}, "max_workers": 64}
 //! ```
+//! or `{"tenant": "acme", "sql": "SELECT ...", "start": ..., "end": ...}` (read-only SQL),
 //! -> the answer (`columns`, `rows`) with `stats` (files, bytes, workers, and how long the lookup and
 //! the workers took), or `{"error": ...}` for a bad query.
 //!
@@ -20,6 +21,7 @@ use leasyd_index::IndexCache;
 use leasyd_lambda::{LambdaWorkers, env, index_prefix, results_store, valid_tenant};
 use leasyd_query::plan::TARGET_BYTES_PER_WORKER;
 use leasyd_query::{FileRef, Query, QueryError};
+use leasyd_worker::sql::SqlRequest;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -48,6 +50,10 @@ struct Ctx {
 async fn lookup(ctx: &Ctx, tenant: &str, q: &Query) -> Result<Vec<FileRef>, Error> {
     let body = json!({"tenant": tenant, "start": q.start, "end": q.end, "signal": q.signal,
                       "services": q.services, "match": q.id_match});
+    lookup_files(ctx, &body).await
+}
+
+async fn lookup_files(ctx: &Ctx, body: &Value) -> Result<Vec<FileRef>, Error> {
     let out = ctx
         .workers
         .client
@@ -88,9 +94,58 @@ async fn warm(ctx: &Ctx, n: usize) -> Value {
     json!({"warmed": ok, "ms": t0.elapsed().as_millis()})
 }
 
+#[derive(Deserialize)]
+struct SqlEvent {
+    tenant: String,
+    sql: String,
+    start: String,
+    end: String,
+}
+
+/// `{"tenant", "sql", "start", "end"}`: each table the query reads, its files from the lookup; one
+/// worker runs the query over them.
+async fn handle_sql(ctx: &Ctx, event: SqlEvent) -> Result<Value, Error> {
+    let t0 = Instant::now();
+    if !valid_tenant(&event.tenant) {
+        return Ok(json!({"error": "bad tenant"}));
+    }
+    let tables = match leasyd_worker::sql::check(&event.sql) {
+        Ok(t) => t,
+        Err(e) => return Ok(json!({"error": e.to_string()})),
+    };
+    let mut files = std::collections::BTreeMap::new();
+    for t in tables {
+        let body =
+            json!({"tenant": event.tenant, "start": event.start, "end": event.end, "signal": t.path_name});
+        files.insert(t.name.to_owned(), lookup_files(ctx, &body).await?);
+    }
+    let count: usize = files.values().map(Vec::len).sum();
+    let bytes: u64 = files.values().flatten().map(|f: &FileRef| f.size_bytes).sum();
+    let req = SqlRequest {
+        tenant: event.tenant,
+        sql: event.sql,
+        start: event.start,
+        end: event.end,
+        tables: files,
+    };
+    match leasyd_coordinator::answer_sql(req, &ctx.workers).await {
+        Ok(answer) => {
+            let mut out = serde_json::to_value(answer)?;
+            out["stats"] = json!({"files": count, "bytes": bytes, "total_ms": t0.elapsed().as_millis(),
+                                  "engine": "rust-datafusion"});
+            Ok(out)
+        }
+        Err(QueryError::Bad(msg)) => Ok(json!({"error": msg})),
+        Err(e) => Err(e.into()),
+    }
+}
+
 async fn handle(ctx: &Ctx, event: LambdaEvent<Value>) -> Result<Value, Error> {
     if let Some(n) = event.payload.get("warm") {
         return Ok(warm(ctx, usize::try_from(n.as_u64().unwrap_or(0)).unwrap_or(0)).await);
+    }
+    if event.payload.get("sql").is_some() {
+        return handle_sql(ctx, serde_json::from_value(event.payload)?).await;
     }
     let t0 = Instant::now();
     let Event {

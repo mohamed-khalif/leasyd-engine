@@ -1,0 +1,309 @@
+[
+ {
+  "name": "infra_discovery",
+  "sql": "SELECT 'gpu' AS kind, service, count(*) AS n FROM metrics WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL' GROUP BY 2\nUNION ALL SELECT 'k8s', service, count(*) FROM metrics WHERE metric_name IN ('k8s.node.cpu.usage', 'k8s.pod.cpu.usage', 'k8s.pod.phase', 'k8s.node.allocatable_cpu') GROUP BY 2\nUNION ALL SELECT 'events', service, count(*) FROM logs WHERE attributes['k8s.event.reason'] IS NOT NULL GROUP BY 2",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_clusters",
+  "sql": "SELECT coalesce(resource_attributes['k8s.cluster.name'], '') AS cluster, coalesce(resource_attributes['k8s.namespace.name'], attributes['namespace'], '') AS namespace,\n      count(*) AS n\nFROM metrics WHERE metric_name IN ('k8s.pod.cpu.usage', 'k8s.pod.phase', 'DCGM_FI_DEV_GPU_UTIL')\nGROUP BY 1, 2 ORDER BY 1, 2",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuFleet",
+  "sql": "WITH b AS (SELECT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) AS gpu, time_bucket(INTERVAL '300 seconds', ts) AS t,\n      any_value(coalesce(attributes['modelName'], '')) AS model, any_value(coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '')) AS node, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n      any_value(coalesce(resource_attributes['host.type'], '')) AS instance_type, any_value(coalesce(resource_attributes['cloud.provider'], '')) AS cloud,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS util,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_USED') AS mem_used,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_FREE') AS mem_free,\n      max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_TEMP') AS temp,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_USAGE') AS power,\n      arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS holder,\n      arg_max(coalesce(nullif(coalesce(attributes['team'], ''), ''), nullif(coalesce(attributes['label_team'], ''), ''), ''), ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS team\n    FROM metrics\n    WHERE metric_name IN ('DCGM_FI_DEV_GPU_UTIL', 'DCGM_FI_DEV_FB_USED', 'DCGM_FI_DEV_FB_FREE', 'DCGM_FI_DEV_GPU_TEMP', 'DCGM_FI_DEV_POWER_USAGE')\n    GROUP BY 1, 2)\nSELECT gpu, any_value(model) AS model, any_value(node) AS node, any_value(cluster) AS cluster,\n  any_value(instance_type) AS instance_type, any_value(cloud) AS cloud,\n  count(util) * 300 / 3600.0 AS hours,\n  count(*) FILTER (WHERE util >= 5) * 300 / 3600.0 AS active_hours,\n  count(*) FILTER (WHERE util < 5 AND holder <> '') * 300 / 3600.0 AS idle_hours,\n  count(*) FILTER (WHERE util < 5 AND holder = '') * 300 / 3600.0 AS free_hours,\n  avg(util) AS util_avg, arg_max(util, t) AS util_now,\n  arg_max(mem_used, t) AS mem_used_now, max(mem_used + mem_free) AS mem_total,\n  max(temp) AS temp_max, avg(power) AS power_avg,\n  arg_max(holder, t) AS holder_now, arg_max(team, t) AS team_now, max(t) AS last_seen\nFROM b WHERE util IS NOT NULL\nGROUP BY gpu ORDER BY node, gpu LIMIT 5000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuFleetHour",
+  "sql": "WITH b AS (SELECT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) AS gpu, time_bucket(INTERVAL '60 seconds', ts) AS t,\n      any_value(coalesce(attributes['modelName'], '')) AS model, any_value(coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '')) AS node, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n      any_value(coalesce(resource_attributes['host.type'], '')) AS instance_type, any_value(coalesce(resource_attributes['cloud.provider'], '')) AS cloud,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS util,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_USED') AS mem_used,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_FREE') AS mem_free,\n      max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_TEMP') AS temp,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_USAGE') AS power,\n      arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS holder,\n      arg_max(coalesce(nullif(coalesce(attributes['team'], ''), ''), nullif(coalesce(attributes['label_team'], ''), ''), ''), ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS team\n    FROM metrics\n    WHERE metric_name IN ('DCGM_FI_DEV_GPU_UTIL', 'DCGM_FI_DEV_FB_USED', 'DCGM_FI_DEV_FB_FREE', 'DCGM_FI_DEV_GPU_TEMP', 'DCGM_FI_DEV_POWER_USAGE')\n    GROUP BY 1, 2)\nSELECT gpu, any_value(model) AS model, any_value(node) AS node, any_value(cluster) AS cluster,\n  any_value(instance_type) AS instance_type, any_value(cloud) AS cloud,\n  count(util) * 60 / 3600.0 AS hours,\n  count(*) FILTER (WHERE util >= 5) * 60 / 3600.0 AS active_hours,\n  count(*) FILTER (WHERE util < 5 AND holder <> '') * 60 / 3600.0 AS idle_hours,\n  count(*) FILTER (WHERE util < 5 AND holder = '') * 60 / 3600.0 AS free_hours,\n  avg(util) AS util_avg, arg_max(util, t) AS util_now,\n  arg_max(mem_used, t) AS mem_used_now, max(mem_used + mem_free) AS mem_total,\n  max(temp) AS temp_max, avg(power) AS power_avg,\n  arg_max(holder, t) AS holder_now, arg_max(team, t) AS team_now, max(t) AS last_seen\nFROM b WHERE util IS NOT NULL\nGROUP BY gpu ORDER BY node, gpu LIMIT 5000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuSeries",
+  "sql": "WITH b AS (SELECT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) AS gpu, time_bucket(INTERVAL '300 seconds', ts) AS t,\n      any_value(coalesce(attributes['modelName'], '')) AS model, any_value(coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '')) AS node, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n      any_value(coalesce(resource_attributes['host.type'], '')) AS instance_type, any_value(coalesce(resource_attributes['cloud.provider'], '')) AS cloud,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS util,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_USED') AS mem_used,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_FREE') AS mem_free,\n      max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_TEMP') AS temp,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_USAGE') AS power,\n      arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS holder,\n      arg_max(coalesce(nullif(coalesce(attributes['team'], ''), ''), nullif(coalesce(attributes['label_team'], ''), ''), ''), ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS team\n    FROM metrics\n    WHERE metric_name IN ('DCGM_FI_DEV_GPU_UTIL', 'DCGM_FI_DEV_FB_USED', 'DCGM_FI_DEV_FB_FREE', 'DCGM_FI_DEV_GPU_TEMP', 'DCGM_FI_DEV_POWER_USAGE')\n    GROUP BY 1, 2)\nSELECT t, count(*) AS gpus,\n  count(*) FILTER (WHERE util >= 5) AS active,\n  count(*) FILTER (WHERE util < 5 AND holder <> '') AS idle,\n  count(*) FILTER (WHERE util < 5 AND holder = '') AS free,\n  avg(util) AS util, sum(mem_used) / nullif(sum(mem_used + mem_free), 0) AS mem\nFROM b WHERE util IS NOT NULL GROUP BY t ORDER BY t",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuWorkloads",
+  "sql": "WITH b AS (SELECT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) AS gpu, time_bucket(INTERVAL '300 seconds', ts) AS t,\n      any_value(coalesce(attributes['modelName'], '')) AS model, any_value(coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '')) AS node, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n      any_value(coalesce(resource_attributes['host.type'], '')) AS instance_type, any_value(coalesce(resource_attributes['cloud.provider'], '')) AS cloud,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS util,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_USED') AS mem_used,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_FREE') AS mem_free,\n      max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_TEMP') AS temp,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_USAGE') AS power,\n      arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS holder,\n      arg_max(coalesce(nullif(coalesce(attributes['team'], ''), ''), nullif(coalesce(attributes['label_team'], ''), ''), ''), ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS team\n    FROM metrics\n    WHERE metric_name IN ('DCGM_FI_DEV_GPU_UTIL', 'DCGM_FI_DEV_FB_USED', 'DCGM_FI_DEV_FB_FREE', 'DCGM_FI_DEV_GPU_TEMP', 'DCGM_FI_DEV_POWER_USAGE')\n    GROUP BY 1, 2),\nowners AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, any_value(coalesce(resource_attributes['k8s.deployment.name'], resource_attributes['k8s.statefulset.name'], resource_attributes['k8s.daemonset.name'],\n  resource_attributes['k8s.cronjob.name'], resource_attributes['k8s.job.name'])) AS workload, any_value(CASE WHEN resource_attributes['k8s.deployment.name'] IS NOT NULL THEN 'Deployment'\n  WHEN resource_attributes['k8s.statefulset.name'] IS NOT NULL THEN 'StatefulSet' WHEN resource_attributes['k8s.daemonset.name'] IS NOT NULL THEN 'DaemonSet'\n  WHEN resource_attributes['k8s.cronjob.name'] IS NOT NULL THEN 'CronJob' WHEN resource_attributes['k8s.job.name'] IS NOT NULL THEN 'Job' END) AS kind,\n    any_value(resource_attributes['k8s.pod.labels.team']) AS team\n  FROM metrics WHERE metric_name = 'k8s.pod.memory.working_set' GROUP BY 1, 2),\nheld AS (\n  SELECT b.*, split_part(holder, '/', 1) AS ns, substr(holder, length(split_part(holder, '/', 1)) + 2) AS pod FROM b\n  WHERE util IS NOT NULL AND holder <> '')\nSELECT held.ns AS namespace,\n  coalesce(o.workload, CASE WHEN held.ns = 'slurm' THEN held.pod\n    ELSE regexp_replace(regexp_replace(held.pod, '-[bcdfghjklmnpqrstvwxz2456789]{6,10}-[bcdfghjklmnpqrstvwxz2456789]{5}$', ''), '-[bcdfghjklmnpqrstvwxz2456789]{5}$', '') END) AS workload,\n  coalesce(o.kind, CASE WHEN held.ns = 'slurm' THEN 'Slurm job' ELSE '' END) AS kind,\n  coalesce(nullif(any_value(held.team), ''), any_value(o.team), '') AS team, held.model AS model,\n  count(DISTINCT held.gpu) AS gpus, count(DISTINCT held.pod) AS pods,\n  count(*) * 300 / 3600.0 AS hours,\n  count(*) FILTER (WHERE util >= 5) * 300 / 3600.0 AS active_hours,\n  count(*) FILTER (WHERE util < 5) * 300 / 3600.0 AS idle_hours,\n  avg(util) AS util_avg,\n  count(DISTINCT held.gpu) FILTER (WHERE t = (SELECT max(t) FROM b)) AS holding_now\nFROM held LEFT JOIN owners o ON o.ns = held.ns AND o.pod = held.pod\nGROUP BY 1, 2, 3, 5 ORDER BY hours DESC, namespace, workload, model LIMIT 2000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuHealth",
+  "sql": "SELECT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) AS gpu, any_value(coalesce(attributes['modelName'], '')) AS model, any_value(coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '')) AS node,\n  arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) AS holder,\n  list(DISTINCT CAST(value AS BIGINT)) FILTER (WHERE metric_name = 'DCGM_FI_DEV_XID_ERRORS' AND value > 0) AS xids,\n  max(ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_XID_ERRORS' AND value > 0) AS xid_last,\n  (max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_ECC_DBE_VOL_TOTAL') - min(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_ECC_DBE_VOL_TOTAL')) AS dbe, (max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_ECC_SBE_VOL_TOTAL') - min(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_ECC_SBE_VOL_TOTAL')) AS sbe,\n  max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_ROW_REMAP_FAILURE') AS remap_failure,\n  (max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_UNCORRECTABLE_REMAPPED_ROWS') - min(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_UNCORRECTABLE_REMAPPED_ROWS')) AS uncorrectable_rows, (max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_PCIE_REPLAY_COUNTER') - min(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_PCIE_REPLAY_COUNTER')) AS pcie_replays,\n  (max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_THERMAL_VIOLATION') - min(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_THERMAL_VIOLATION')) / 1e9 AS thermal_s, (max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_VIOLATION') - min(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_VIOLATION')) / 1e9 AS power_s,\n  max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_TEMP') AS temp_max,\n  max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_MEMORY_TEMP') AS mem_temp_max\nFROM metrics\nWHERE metric_name IN ('DCGM_FI_DEV_XID_ERRORS', 'DCGM_FI_DEV_ECC_DBE_VOL_TOTAL', 'DCGM_FI_DEV_ECC_SBE_VOL_TOTAL', 'DCGM_FI_DEV_ROW_REMAP_FAILURE', 'DCGM_FI_DEV_UNCORRECTABLE_REMAPPED_ROWS', 'DCGM_FI_DEV_PCIE_REPLAY_COUNTER', 'DCGM_FI_DEV_THERMAL_VIOLATION', 'DCGM_FI_DEV_POWER_VIOLATION', 'DCGM_FI_DEV_GPU_TEMP', 'DCGM_FI_DEV_MEMORY_TEMP')\nGROUP BY 1\nHAVING xids IS NOT NULL OR coalesce(dbe, 0) > 0 OR coalesce(remap_failure, 0) > 0 OR coalesce(uncorrectable_rows, 0) > 0\n  OR coalesce(pcie_replays, 0) > 0 OR coalesce(thermal_s, 0) > 0 OR coalesce(power_s, 0) > 0 OR coalesce(temp_max, 0) >= 85\nORDER BY xid_last DESC NULLS LAST, dbe DESC NULLS LAST, gpu LIMIT 1000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuXids",
+  "sql": "SELECT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) AS gpu, any_value(coalesce(attributes['modelName'], '')) AS model, any_value(coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '')) AS node, CAST(value AS BIGINT) AS xid,\n  min(ts) AS first, max(ts) AS last, arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) AS holder\nFROM metrics WHERE metric_name = 'DCGM_FI_DEV_XID_ERRORS' AND value > 0\nGROUP BY 1, 4 ORDER BY last DESC, gpu, xid LIMIT 500",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuStalled",
+  "sql": "WITH ev AS (\n  SELECT attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.object.name'] AS pod, min(ts) AS first, max(ts) AS last, count(*) AS events,\n    arg_max(body, ts) AS message\n  FROM logs WHERE attributes['k8s.event.reason'] = 'FailedScheduling' AND body LIKE '%nvidia.com/gpu%'\n  GROUP BY 1, 2),\nph AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, arg_max(value, ts) AS phase\n  FROM metrics WHERE metric_name = 'k8s.pod.phase' GROUP BY 1, 2)\nSELECT ev.ns AS namespace, ev.pod, ev.first, ev.last, ev.events, ev.message, CAST(ph.phase AS INTEGER) AS phase\nFROM ev LEFT JOIN ph ON ph.ns = ev.ns AND ph.pod = ev.pod\nORDER BY (ph.phase = 1) DESC, ev.last DESC, ev.ns, ev.pod LIMIT 500",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z",
+  "rust_sql": "WITH ev AS (\n  SELECT attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.object.name'] AS pod, min(ts) AS first, max(ts) AS last, count(*) AS events,\n    arg_max(body, ts) AS message\n  FROM logs WHERE attributes['k8s.event.reason'] = 'FailedScheduling' AND body LIKE '%nvidia.com/gpu%'\n  GROUP BY 1, 2),\nph AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, arg_max(value, ts) AS phase\n  FROM metrics WHERE metric_name = 'k8s.pod.phase' GROUP BY 1, 2)\nSELECT ev.ns AS namespace, ev.pod, ev.first, ev.last, ev.events, ev.message, CAST(ph.phase AS INTEGER) AS phase\nFROM ev LEFT JOIN ph ON ph.ns = ev.ns AND ph.pod = ev.pod\nORDER BY (phase = 1) DESC, ev.last DESC, ev.ns, ev.pod LIMIT 500"
+ },
+ {
+  "name": "infra_gpuDays",
+  "sql": "WITH b AS (SELECT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) AS gpu, time_bucket(INTERVAL '900 seconds', ts) AS t,\n      any_value(coalesce(attributes['modelName'], '')) AS model, any_value(coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '')) AS node, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n      any_value(coalesce(resource_attributes['host.type'], '')) AS instance_type, any_value(coalesce(resource_attributes['cloud.provider'], '')) AS cloud,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS util,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_USED') AS mem_used,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_FREE') AS mem_free,\n      max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_TEMP') AS temp,\n      avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_USAGE') AS power,\n      arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS holder,\n      arg_max(coalesce(nullif(coalesce(attributes['team'], ''), ''), nullif(coalesce(attributes['label_team'], ''), ''), ''), ts) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS team\n    FROM metrics\n    WHERE metric_name IN ('DCGM_FI_DEV_GPU_UTIL', 'DCGM_FI_DEV_FB_USED', 'DCGM_FI_DEV_FB_FREE', 'DCGM_FI_DEV_GPU_TEMP', 'DCGM_FI_DEV_POWER_USAGE')\n    GROUP BY 1, 2),\nn AS (SELECT t, count(*) AS gpus, count(*) FILTER (WHERE holder <> '') AS held, count(*) FILTER (WHERE util >= 5) AS active\n      FROM b WHERE util IS NOT NULL GROUP BY t)\nSELECT CAST(date_trunc('day', t) AS DATE) AS day, max(gpus) AS gpus_max, max(held) AS held_max, max(active) AS active_max,\n  quantile_cont(active, 0.95) AS active_p95, avg(active) AS active_avg\nFROM n GROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_gpuDetail",
+  "sql": "SELECT time_bucket(INTERVAL '300 seconds', ts) AS t, avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL') AS util, avg(value) FILTER (WHERE metric_name = 'DCGM_FI_PROF_GR_ENGINE_ACTIVE') AS engine,\n  avg(value) FILTER (WHERE metric_name = 'DCGM_FI_PROF_PIPE_TENSOR_ACTIVE') AS tensor, avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_USED') AS mem_used, avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_FB_FREE') AS mem_free, max(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_GPU_TEMP') AS temp,\n  avg(value) FILTER (WHERE metric_name = 'DCGM_FI_DEV_POWER_USAGE') AS power, arg_max(CASE WHEN coalesce(attributes['pod'], '') <> '' THEN coalesce(attributes['namespace'], '') || '/' || coalesce(attributes['pod'], '')\n  WHEN coalesce(attributes['hpc_job'], '') <> '' THEN 'slurm/' || coalesce(attributes['hpc_job'], '') ELSE '' END, ts) AS holder\nFROM metrics WHERE metric_name IN ('DCGM_FI_DEV_GPU_UTIL', 'DCGM_FI_PROF_GR_ENGINE_ACTIVE', 'DCGM_FI_PROF_PIPE_TENSOR_ACTIVE', 'DCGM_FI_DEV_FB_USED', 'DCGM_FI_DEV_FB_FREE', 'DCGM_FI_DEV_GPU_TEMP', 'DCGM_FI_DEV_POWER_USAGE')\n  AND coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu']) = 'GPU-x'\nGROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sNodes",
+  "sql": "WITH n AS (\n  SELECT resource_attributes['k8s.node.name'] AS node, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n    max(coalesce(resource_attributes['host.type'], '')) AS instance_type, max(coalesce(resource_attributes['cloud.availability_zone'], '')) AS zone,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.cpu.usage') AS cpu, avg(value) FILTER (WHERE metric_name = 'k8s.node.cpu.usage') AS cpu_avg,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.memory.working_set') AS mem, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.filesystem.usage') AS fs_used, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.filesystem.capacity') AS fs_cap,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.allocatable_cpu') AS alloc_cpu, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.allocatable_memory') AS alloc_mem, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.allocatable_pods') AS alloc_pods,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.node.condition_ready' OR (metric_name = 'k8s.node.condition' AND attributes['condition'] = 'Ready')) AS ready,\n    max(ts) AS last_seen\n  FROM metrics\n  WHERE metric_name IN ('k8s.node.cpu.usage', 'k8s.node.memory.working_set', 'k8s.node.filesystem.usage', 'k8s.node.filesystem.capacity', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_pods', 'k8s.node.condition_ready', 'k8s.node.condition')\n    AND resource_attributes['k8s.node.name'] IS NOT NULL\n  GROUP BY 1),\np AS (\n  SELECT resource_attributes['k8s.node.name'] AS node, count(DISTINCT resource_attributes['k8s.pod.name']) AS pods FROM metrics\n  WHERE metric_name = 'k8s.pod.cpu.usage' AND ts >= (SELECT max(ts) FROM metrics WHERE metric_name = 'k8s.pod.cpu.usage') - INTERVAL 3 MINUTE\n  GROUP BY 1),\ng AS (\n  SELECT coalesce(attributes['node'], coalesce(attributes['hostname'], attributes['Hostname']), resource_attributes['k8s.node.name'], resource_attributes['host.name'], '') AS node, count(DISTINCT coalesce(attributes['UUID'], coalesce(attributes['hostname'], attributes['Hostname']) || '/' || attributes['gpu'])) AS gpus FROM metrics WHERE metric_name = 'DCGM_FI_DEV_GPU_UTIL' GROUP BY 1)\nSELECT n.*, coalesce(p.pods, 0) AS pods, coalesce(g.gpus, 0) AS gpus\nFROM n LEFT JOIN p USING (node) LEFT JOIN g USING (node)\nORDER BY n.cluster, n.node LIMIT 5000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sPods",
+  "sql": "WITH k AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n    any_value(resource_attributes['k8s.node.name']) AS node, any_value(coalesce(resource_attributes['k8s.deployment.name'], resource_attributes['k8s.statefulset.name'], resource_attributes['k8s.daemonset.name'],\n  resource_attributes['k8s.cronjob.name'], resource_attributes['k8s.job.name'])) AS workload, any_value(CASE WHEN resource_attributes['k8s.deployment.name'] IS NOT NULL THEN 'Deployment'\n  WHEN resource_attributes['k8s.statefulset.name'] IS NOT NULL THEN 'StatefulSet' WHEN resource_attributes['k8s.daemonset.name'] IS NOT NULL THEN 'DaemonSet'\n  WHEN resource_attributes['k8s.cronjob.name'] IS NOT NULL THEN 'CronJob' WHEN resource_attributes['k8s.job.name'] IS NOT NULL THEN 'Job' END) AS kind,\n    any_value(resource_attributes['k8s.pod.labels.team']) AS team,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.cpu.usage') AS cpu, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.memory.working_set') AS mem, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.cpu_limit_utilization') AS cpu_limit, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.memory_limit_utilization') AS mem_limit,\n    max(ts) AS seen\n  FROM metrics WHERE metric_name IN ('k8s.pod.cpu.usage', 'k8s.pod.memory.working_set', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')\n  GROUP BY 1, 2),\nph AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n    arg_max(coalesce(resource_attributes['k8s.node.name'], ''), ts) AS node, arg_max(value, ts) AS phase, max(ts) AS seen\n  FROM metrics WHERE metric_name = 'k8s.pod.phase' GROUP BY 1, 2),\nc AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, resource_attributes['k8s.container.name'] AS container,\n    max(value) FILTER (WHERE metric_name = 'k8s.container.restarts') - min(value) FILTER (WHERE metric_name = 'k8s.container.restarts') AS restarts,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.restarts') AS restarts_total, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.ready') AS ready,\n    max(ts) FILTER (WHERE metric_name = 'k8s.container.restarts') AS seen,\n    arg_max(attributes['k8s.container.status.reason'], ts) FILTER (WHERE metric_name = 'k8s.container.status.reason' AND value > 0) AS reason,\n    max(ts) FILTER (WHERE metric_name = 'k8s.container.status.reason' AND value > 0) AS reason_seen\n  FROM metrics WHERE metric_name IN ('k8s.container.restarts', 'k8s.container.ready', 'k8s.container.status.reason')\n  GROUP BY 1, 2, 3),\ncp AS (\n  SELECT ns, pod, sum(restarts) AS restarts, sum(restarts_total) AS restarts_total, min(ready) AS ready,\n    coalesce(string_agg(DISTINCT reason, ', ') FILTER (WHERE reason_seen >= seen - INTERVAL 2 MINUTE), '') AS reason\n  FROM c GROUP BY 1, 2),\npods AS (\n  SELECT coalesce(k.ns, ph.ns) AS namespace, coalesce(k.pod, ph.pod) AS pod, coalesce(k.cluster, ph.cluster) AS cluster,\n    coalesce(k.node, nullif(ph.node, ''), '') AS node, coalesce(k.workload, '') AS workload, coalesce(k.kind, '') AS kind,\n    coalesce(k.team, '') AS team, CAST(ph.phase AS INTEGER) AS phase, k.cpu, k.mem, k.cpu_limit, k.mem_limit,\n    greatest(k.seen, ph.seen) AS last_seen\n  FROM k FULL OUTER JOIN ph ON k.ns = ph.ns AND k.pod = ph.pod)\nSELECT pods.*, cp.restarts, cp.restarts_total, cp.ready, coalesce(cp.reason, '') AS reason\nFROM pods LEFT JOIN cp ON cp.ns = pods.namespace AND cp.pod = pods.pod\nWHERE pods.last_seen >= (SELECT max(last_seen) FROM pods) - INTERVAL 3 MINUTE\nORDER BY namespace, pod LIMIT 5000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sPodsNs",
+  "sql": "WITH k AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n    any_value(resource_attributes['k8s.node.name']) AS node, any_value(coalesce(resource_attributes['k8s.deployment.name'], resource_attributes['k8s.statefulset.name'], resource_attributes['k8s.daemonset.name'],\n  resource_attributes['k8s.cronjob.name'], resource_attributes['k8s.job.name'])) AS workload, any_value(CASE WHEN resource_attributes['k8s.deployment.name'] IS NOT NULL THEN 'Deployment'\n  WHEN resource_attributes['k8s.statefulset.name'] IS NOT NULL THEN 'StatefulSet' WHEN resource_attributes['k8s.daemonset.name'] IS NOT NULL THEN 'DaemonSet'\n  WHEN resource_attributes['k8s.cronjob.name'] IS NOT NULL THEN 'CronJob' WHEN resource_attributes['k8s.job.name'] IS NOT NULL THEN 'Job' END) AS kind,\n    any_value(resource_attributes['k8s.pod.labels.team']) AS team,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.cpu.usage') AS cpu, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.memory.working_set') AS mem, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.cpu_limit_utilization') AS cpu_limit, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.pod.memory_limit_utilization') AS mem_limit,\n    max(ts) AS seen\n  FROM metrics WHERE metric_name IN ('k8s.pod.cpu.usage', 'k8s.pod.memory.working_set', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization') AND resource_attributes['k8s.namespace.name'] = 'shop'\n  GROUP BY 1, 2),\nph AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n    arg_max(coalesce(resource_attributes['k8s.node.name'], ''), ts) AS node, arg_max(value, ts) AS phase, max(ts) AS seen\n  FROM metrics WHERE metric_name = 'k8s.pod.phase' AND resource_attributes['k8s.namespace.name'] = 'shop' GROUP BY 1, 2),\nc AS (\n  SELECT resource_attributes['k8s.namespace.name'] AS ns, resource_attributes['k8s.pod.name'] AS pod, resource_attributes['k8s.container.name'] AS container,\n    max(value) FILTER (WHERE metric_name = 'k8s.container.restarts') - min(value) FILTER (WHERE metric_name = 'k8s.container.restarts') AS restarts,\n    arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.restarts') AS restarts_total, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.ready') AS ready,\n    max(ts) FILTER (WHERE metric_name = 'k8s.container.restarts') AS seen,\n    arg_max(attributes['k8s.container.status.reason'], ts) FILTER (WHERE metric_name = 'k8s.container.status.reason' AND value > 0) AS reason,\n    max(ts) FILTER (WHERE metric_name = 'k8s.container.status.reason' AND value > 0) AS reason_seen\n  FROM metrics WHERE metric_name IN ('k8s.container.restarts', 'k8s.container.ready', 'k8s.container.status.reason') AND resource_attributes['k8s.namespace.name'] = 'shop'\n  GROUP BY 1, 2, 3),\ncp AS (\n  SELECT ns, pod, sum(restarts) AS restarts, sum(restarts_total) AS restarts_total, min(ready) AS ready,\n    coalesce(string_agg(DISTINCT reason, ', ') FILTER (WHERE reason_seen >= seen - INTERVAL 2 MINUTE), '') AS reason\n  FROM c GROUP BY 1, 2),\npods AS (\n  SELECT coalesce(k.ns, ph.ns) AS namespace, coalesce(k.pod, ph.pod) AS pod, coalesce(k.cluster, ph.cluster) AS cluster,\n    coalesce(k.node, nullif(ph.node, ''), '') AS node, coalesce(k.workload, '') AS workload, coalesce(k.kind, '') AS kind,\n    coalesce(k.team, '') AS team, CAST(ph.phase AS INTEGER) AS phase, k.cpu, k.mem, k.cpu_limit, k.mem_limit,\n    greatest(k.seen, ph.seen) AS last_seen\n  FROM k FULL OUTER JOIN ph ON k.ns = ph.ns AND k.pod = ph.pod)\nSELECT pods.*, cp.restarts, cp.restarts_total, cp.ready, coalesce(cp.reason, '') AS reason\nFROM pods LEFT JOIN cp ON cp.ns = pods.namespace AND cp.pod = pods.pod\nWHERE pods.last_seen >= (SELECT max(last_seen) FROM pods) - INTERVAL 3 MINUTE\nORDER BY namespace, pod LIMIT 5000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sWorkloads",
+  "sql": "SELECT resource_attributes['k8s.namespace.name'] AS namespace,\n  coalesce(resource_attributes['k8s.deployment.name'], resource_attributes['k8s.statefulset.name'], resource_attributes['k8s.daemonset.name'], resource_attributes['k8s.job.name']) AS name,\n  CASE WHEN metric_name IN ('k8s.deployment.desired', 'k8s.deployment.available') THEN 'Deployment' WHEN metric_name IN ('k8s.statefulset.desired_pods', 'k8s.statefulset.ready_pods') THEN 'StatefulSet' WHEN metric_name IN ('k8s.daemonset.desired_scheduled_nodes', 'k8s.daemonset.ready_nodes') THEN 'DaemonSet' WHEN metric_name IN ('k8s.job.active_pods', 'k8s.job.successful_pods') THEN 'Job' END AS kind, any_value(coalesce(resource_attributes['k8s.cluster.name'], '')) AS cluster,\n  arg_max(value, ts) FILTER (WHERE metric_name IN ('k8s.deployment.desired', 'k8s.statefulset.desired_pods', 'k8s.daemonset.desired_scheduled_nodes', 'k8s.job.active_pods')) AS desired,\n  arg_max(value, ts) FILTER (WHERE metric_name IN ('k8s.deployment.available', 'k8s.statefulset.ready_pods', 'k8s.daemonset.ready_nodes', 'k8s.job.successful_pods')) AS ready\nFROM metrics WHERE metric_name IN ('k8s.deployment.desired', 'k8s.statefulset.desired_pods', 'k8s.daemonset.desired_scheduled_nodes', 'k8s.job.active_pods', 'k8s.deployment.available', 'k8s.statefulset.ready_pods', 'k8s.daemonset.ready_nodes', 'k8s.job.successful_pods')\nGROUP BY 1, 2, 3 ORDER BY 1, 3, 2 LIMIT 5000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sEvents",
+  "sql": "SELECT coalesce(attributes['k8s.namespace.name'], '') AS namespace, coalesce(resource_attributes['k8s.object.kind'], '') AS kind,\n  coalesce(resource_attributes['k8s.object.name'], '') AS object, attributes['k8s.event.reason'] AS reason, count(*) AS events,\n  min(ts) AS first, max(ts) AS last, arg_max(body, ts) AS message, max(severity_number) >= 13 AS warning\nFROM logs WHERE attributes['k8s.event.reason'] IS NOT NULL\nGROUP BY 1, 2, 3, 4 ORDER BY warning DESC, last DESC, namespace, object, reason LIMIT 500",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sUsageNs",
+  "sql": "WITH p AS (\n  SELECT time_bucket(INTERVAL '300 seconds', ts) AS t, resource_attributes['k8s.namespace.name'] AS key, resource_attributes['k8s.pod.name'] AS pod,\n    avg(value) FILTER (WHERE metric_name = 'k8s.pod.cpu.usage') AS cpu, avg(value) FILTER (WHERE metric_name = 'k8s.pod.memory.working_set') AS mem\n  FROM metrics WHERE metric_name IN ('k8s.pod.cpu.usage', 'k8s.pod.memory.working_set') GROUP BY 1, 2, 3)\nSELECT t, key, sum(cpu) AS cpu, sum(mem) AS mem FROM p GROUP BY 1, 2 ORDER BY 1, 2",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sUsageNode",
+  "sql": "WITH p AS (\n  SELECT time_bucket(INTERVAL '300 seconds', ts) AS t, resource_attributes['k8s.node.name'] AS key, resource_attributes['k8s.pod.name'] AS pod,\n    avg(value) FILTER (WHERE metric_name = 'k8s.pod.cpu.usage') AS cpu, avg(value) FILTER (WHERE metric_name = 'k8s.pod.memory.working_set') AS mem\n  FROM metrics WHERE metric_name IN ('k8s.pod.cpu.usage', 'k8s.pod.memory.working_set') GROUP BY 1, 2, 3)\nSELECT t, key, sum(cpu) AS cpu, sum(mem) AS mem FROM p GROUP BY 1, 2 ORDER BY 1, 2",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sPodSeries",
+  "sql": "SELECT time_bucket(INTERVAL '60 seconds', ts) AS t, avg(value) FILTER (WHERE metric_name = 'k8s.pod.cpu.usage') AS cpu, avg(value) FILTER (WHERE metric_name = 'k8s.pod.memory.working_set') AS mem,\n  avg(value) FILTER (WHERE metric_name = 'k8s.pod.cpu_limit_utilization') AS cpu_limit, avg(value) FILTER (WHERE metric_name = 'k8s.pod.memory_limit_utilization') AS mem_limit\nFROM metrics WHERE metric_name IN ('k8s.pod.cpu.usage', 'k8s.pod.memory.working_set', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')\n  AND resource_attributes['k8s.namespace.name'] = 'shop' AND resource_attributes['k8s.pod.name'] = 'x'\nGROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "infra_k8sContainers",
+  "sql": "SELECT resource_attributes['k8s.container.name'] AS container,\n  any_value(coalesce(resource_attributes['container.image.name'], '') || CASE WHEN resource_attributes['container.image.tag'] IS NOT NULL THEN ':' || resource_attributes['container.image.tag'] ELSE '' END) AS image,\n  max(value) FILTER (WHERE metric_name = 'k8s.container.restarts') - min(value) FILTER (WHERE metric_name = 'k8s.container.restarts') AS restarts,\n  arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.restarts') AS restarts_total, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.ready') AS ready,\n  coalesce(arg_max(attributes['k8s.container.status.reason'], ts) FILTER (WHERE metric_name = 'k8s.container.status.reason' AND value > 0), '') AS reason,\n  arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.cpu_request') AS cpu_request, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.cpu_limit') AS cpu_limit, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.memory_request') AS mem_request, arg_max(value, ts) FILTER (WHERE metric_name = 'k8s.container.memory_limit') AS mem_limit\nFROM metrics WHERE metric_name IN ('k8s.container.restarts', 'k8s.container.ready', 'k8s.container.status.reason', 'k8s.container.cpu_request', 'k8s.container.cpu_limit', 'k8s.container.memory_request', 'k8s.container.memory_limit')\n  AND resource_attributes['k8s.namespace.name'] = 'shop' AND resource_attributes['k8s.pod.name'] = 'x'\nGROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "profile_services",
+  "sql": "SELECT service, sum(value) AS samples, sum(weight_ns) AS cpu_ns FROM profiles WHERE profile_type = 'cpu' GROUP BY service ORDER BY samples DESC LIMIT 100",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "profile_stacks",
+  "sql": "SELECT frames, sum(value) AS samples, sum(weight_ns) AS cpu_ns FROM profiles WHERE service = 'checkout' AND profile_type = 'cpu' GROUP BY frames ORDER BY samples DESC LIMIT 5000",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "investigator_versions",
+  "sql": "SELECT service, version, strftime(min(ts), '%Y-%m-%dT%H:%M:%SZ') AS first_seen, strftime(max(ts), '%Y-%m-%dT%H:%M:%SZ') AS last_seen, sum(requests) AS requests, sum(errors) AS errors, any_value(language) AS language, any_value(runtime) AS runtime, any_value(platform) AS platform, any_value(k8s_deployment) AS k8s_deployment, any_value(region) AS region FROM svc_1m WHERE version IS NOT NULL AND version <> '' GROUP BY 1, 2 ORDER BY 1, 3 LIMIT 300",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "investigator_versions_one",
+  "sql": "SELECT service, version, strftime(min(ts), '%Y-%m-%dT%H:%M:%SZ') AS first_seen, strftime(max(ts), '%Y-%m-%dT%H:%M:%SZ') AS last_seen, sum(requests) AS requests, sum(errors) AS errors, any_value(language) AS language, any_value(runtime) AS runtime, any_value(platform) AS platform, any_value(k8s_deployment) AS k8s_deployment, any_value(region) AS region FROM svc_1m WHERE version IS NOT NULL AND version <> '' AND service = 'checkout' GROUP BY 1, 2 ORDER BY 1, 3 LIMIT 300",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "investigator_edges",
+  "sql": "SELECT source, target, sum(calls) AS calls, sum(errors) AS errors FROM edge_1m WHERE source = 'checkout' OR target = 'checkout' GROUP BY 1, 2 ORDER BY calls DESC LIMIT 30",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "sql_page_0",
+  "sql": "SELECT service, name, count(*) AS spans,\n       round(quantile_cont(duration_ns, 0.95) / 1e6, 1) AS p95_ms\nFROM spans\nWHERE kind = 2\nGROUP BY ALL\nORDER BY p95_ms DESC\nLIMIT 20",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "sql_page_1",
+  "sql": "SELECT time_bucket(INTERVAL 1 minute, ts) AS minute, service, count(*) AS errors\nFROM logs\nWHERE severity_number >= 17\nGROUP BY ALL\nORDER BY minute",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "sql_page_2",
+  "sql": "SELECT service, regexp_replace(body, '[0-9a-f]{8,}|\\\\d+', '*', 'g') AS message, count(*) AS n\nFROM logs\nWHERE severity_number >= 17\nGROUP BY ALL\nORDER BY n DESC\nLIMIT 20",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "sql_page_3",
+  "sql": "SELECT l.ts, l.service, l.body, s.name AS root_span, s.duration_ns / 1e6 AS root_ms\nFROM logs l\nJOIN spans s ON s.trace_id = l.trace_id AND s.parent_span_id IS NULL\nWHERE l.severity_number >= 17\nORDER BY l.ts DESC\nLIMIT 50",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "sql_page_4",
+  "sql": "SELECT attributes['http.route'] AS route, count(*) AS requests,\n       round(avg(duration_ns) / 1e6, 1) AS avg_ms\nFROM spans\nWHERE attributes['http.route'] IS NOT NULL\nGROUP BY ALL\nORDER BY requests DESC",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "sql_page_5",
+  "sql": "SELECT metric_name, count(DISTINCT attributes) AS series, count(*) AS points\nFROM metrics\nGROUP BY ALL\nORDER BY points DESC",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "services_summary",
+  "sql": "SELECT service, sum(requests) AS requests, sum(errors) AS errors, sum(duration_ns_sum) AS duration_ns_sum, any_value(language) AS language FROM svc_1m GROUP BY service ORDER BY requests DESC",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "services_per_minute",
+  "sql": "SELECT ts, sum(requests) AS requests, sum(errors) AS errors FROM svc_1m GROUP BY ts ORDER BY ts",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "service_map",
+  "sql": "SELECT source, target, sum(calls) AS calls, sum(errors) AS errors FROM edge_1m GROUP BY 1, 2 ORDER BY calls DESC",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "apm_operations",
+  "sql": "SELECT name, count(*) AS n, quantile_cont(duration_ns, 0.95) AS p95, count(*) FILTER (WHERE status_code = 2) AS errors FROM spans WHERE service = 'checkout' AND (kind IN (2, 5) OR parent_span_id IS NULL) GROUP BY name ORDER BY n DESC",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "apm_latency_buckets",
+  "sql": "SELECT time_bucket(INTERVAL '60 seconds', ts) AS t, avg(duration_ns) AS avg_ns, max(duration_ns) AS max_ns FROM spans WHERE service = 'frontend' GROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "logs_by_severity",
+  "sql": "SELECT severity_text, count(*) AS n FROM logs GROUP BY 1 ORDER BY n DESC, 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "logs_attribute",
+  "sql": "SELECT attributes['k8s.event.reason'] AS reason, count(*) AS n FROM logs WHERE attributes['k8s.event.reason'] IS NOT NULL GROUP BY 1 ORDER BY n DESC, 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "logs_contains",
+  "sql": "SELECT count(*) AS n FROM logs WHERE body ILIKE '%error%'",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "logs_newest",
+  "sql": "SELECT ts, service, severity_text, body FROM logs ORDER BY ts DESC, service, body LIMIT 20",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "web_vitals",
+  "sql": "SELECT attributes['rum.vital.name'] AS vital, count(*) AS n, avg(TRY_CAST(attributes['rum.vital.value'] AS DOUBLE)) AS avg FROM rum WHERE attributes['rum.vital.name'] IS NOT NULL GROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "web_pages",
+  "sql": "SELECT attributes['rum.page'] AS page, count(*) AS views FROM rum GROUP BY 1 ORDER BY views DESC, 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "metrics_last_value",
+  "sql": "SELECT metric_name, arg_max(value, ts) AS last FROM metrics WHERE metric_type = 'gauge' AND service = 'checkout' GROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "metrics_rate",
+  "sql": "SELECT metric_name, count(*) AS points, min(ts) AS first, max(ts) AS last FROM metrics GROUP BY 1 ORDER BY points DESC, 1 LIMIT 50",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "trace_spans",
+  "sql": "SELECT trace_id, count(*) AS spans, max(duration_ns) AS longest FROM spans GROUP BY trace_id ORDER BY spans DESC, trace_id LIMIT 10",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "cte_and_join",
+  "sql": "WITH e AS (SELECT service, count(*) AS errors FROM logs WHERE severity_number >= 17 GROUP BY 1) SELECT s.service, s.requests, coalesce(e.errors, 0) AS error_logs FROM (SELECT service, sum(requests) AS requests FROM svc_1m GROUP BY 1) s LEFT JOIN e ON e.service = s.service ORDER BY s.requests DESC",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "strftime_and_round",
+  "sql": "SELECT strftime(time_bucket(INTERVAL '5 minutes', ts), '%H:%M') AS t, round(avg(duration_ns) / 1e6, 2) AS avg_ms FROM spans GROUP BY 1 ORDER BY 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "refuse_ddl",
+  "sql": "CREATE TABLE x AS SELECT 1",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "refuse_two",
+  "sql": "SELECT 1; SELECT 2",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "refuse_file",
+  "sql": "SELECT * FROM read_parquet('/etc/passwd')",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ },
+ {
+  "name": "refuse_unknown_table",
+  "sql": "SELECT * FROM secrets",
+  "start": "2026-10-14T13:00:00Z",
+  "end": "2026-10-14T13:30:00Z"
+ }
+]

@@ -248,3 +248,119 @@ mod tests {
         }
     }
 }
+
+/// A table SQL can read: a signal's table, or a summary derived from one (`svc_1m`, `edge_1m`, `rum`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SqlTable {
+    /// The name in SQL.
+    pub name: &'static str,
+    /// The name the file lookup and storage use (`traces` for spans; a summary's own name).
+    pub path_name: &'static str,
+}
+
+impl SqlTable {
+    /// Every table, in a fixed order.
+    pub const ALL: [SqlTable; 7] = [
+        SqlTable {
+            name: "logs",
+            path_name: "logs",
+        },
+        SqlTable {
+            name: "spans",
+            path_name: "traces",
+        },
+        SqlTable {
+            name: "metrics",
+            path_name: "metrics",
+        },
+        SqlTable {
+            name: "profiles",
+            path_name: "profiles",
+        },
+        SqlTable {
+            name: "svc_1m",
+            path_name: "svc_1m",
+        },
+        SqlTable {
+            name: "edge_1m",
+            path_name: "edge_1m",
+        },
+        SqlTable {
+            name: "rum",
+            path_name: "rum",
+        },
+    ];
+
+    /// The table of a SQL name (any case).
+    #[must_use]
+    pub fn named(name: &str) -> Option<SqlTable> {
+        Self::ALL.into_iter().find(|t| t.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The table's columns.
+    #[must_use]
+    pub fn schema(self) -> SchemaRef {
+        match Signal::from_name(self.name) {
+            Some(signal) => signal.schema(),
+            None => match self.name {
+                "svc_1m" => SVC_1M.clone(),
+                "edge_1m" => EDGE_1M.clone(),
+                _ => RUM.clone(),
+            },
+        }
+    }
+}
+
+/// Per minute, service and platform: requests, errors, their total duration and the service's details.
+static SVC_1M: LazyLock<SchemaRef> = LazyLock::new(|| {
+    let mut fields = vec![
+        col("ts", timestamp()),
+        col("service", DataType::Utf8),
+        col("platform", DataType::Utf8),
+        col("requests", DataType::Int64),
+        col("errors", DataType::Int64),
+        col("duration_ns_sum", DataType::Int64),
+    ];
+    for name in [
+        "namespace",
+        "version",
+        "language",
+        "runtime",
+        "runtime_version",
+        "k8s_namespace",
+        "k8s_deployment",
+        "k8s_pod",
+        "cloud",
+        "account",
+        "region",
+        "zone",
+        "host",
+    ] {
+        fields.push(col(name, DataType::Utf8));
+    }
+    Arc::new(Schema::new(fields))
+});
+
+/// Per minute: calls from one service to another.
+static EDGE_1M: LazyLock<SchemaRef> = LazyLock::new(|| {
+    Arc::new(Schema::new(vec![
+        col("ts", timestamp()),
+        col("source", DataType::Utf8),
+        col("target", DataType::Utf8),
+        col("calls", DataType::Int64),
+        col("errors", DataType::Int64),
+    ]))
+});
+
+/// The browser script's events (the Web page).
+static RUM: LazyLock<SchemaRef> = LazyLock::new(|| {
+    Arc::new(Schema::new(vec![
+        col("ts", timestamp()),
+        col("service", DataType::Utf8),
+        col("trace_id", DataType::Utf8),
+        col("body", DataType::Utf8),
+        col("severity_number", DataType::Int32),
+        col("attributes", attribute_map()),
+        col("resource_attributes", attribute_map()),
+    ]))
+});

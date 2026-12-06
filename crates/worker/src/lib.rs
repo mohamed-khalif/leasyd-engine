@@ -10,7 +10,9 @@
 //! Local paths need none. Tests use an in-memory store.
 
 pub mod cache;
+pub mod duckdb_compat;
 pub mod json;
+pub mod sql;
 pub mod table;
 pub mod udf;
 pub mod wire;
@@ -87,6 +89,16 @@ pub fn empty_output() -> Output {
         histograms: vec![],
         truncated: false,
         edges: None,
+    }
+}
+
+/// The part of a file a worker reads (all of it, a byte range, or some row groups).
+pub(crate) fn part_of(f: &leasyd_query::FileRef) -> Part {
+    Part {
+        path: f.file_path.clone(),
+        size: f.size_bytes,
+        range: f.range,
+        row_groups: f.row_groups.clone().zip(f.row_group_count),
     }
 }
 

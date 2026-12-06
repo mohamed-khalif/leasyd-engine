@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use aws_sdk_lambda::primitives::Blob;
 use leasyd_coordinator::Workers;
 use leasyd_query::{Partial, QueryError};
+use leasyd_worker::sql::{SqlAnswer, SqlRequest};
 use leasyd_worker::{Request, Stores};
-use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
+use object_store::{ObjectStore, ObjectStoreExt};
 
 const SESSION: Duration = Duration::from_hours(1);
 const RENEW_BEFORE: Duration = Duration::from_mins(5);
@@ -186,9 +187,9 @@ pub struct LambdaWorkers {
     pub results: (Arc<dyn ObjectStore>, String),
 }
 
-impl Workers for LambdaWorkers {
-    async fn run(&self, req: Request) -> Result<Partial, QueryError> {
-        let payload = serde_json::to_vec(&req).map_err(|e| QueryError::Engine(e.to_string()))?;
+impl LambdaWorkers {
+    /// Invokes the worker function -> its JSON answer (`{"error": ...}` as a bad query).
+    async fn invoke(&self, payload: Vec<u8>) -> Result<serde_json::Value, QueryError> {
         let out = self
             .client
             .invoke()
@@ -209,12 +210,44 @@ impl Workers for LambdaWorkers {
         if let Some(msg) = v.get("error").and_then(|m| m.as_str()) {
             return Err(QueryError::Bad(msg.to_owned()));
         }
+        Ok(v)
+    }
+}
+
+impl Workers for LambdaWorkers {
+    async fn run(&self, req: Request) -> Result<Partial, QueryError> {
+        let payload = serde_json::to_vec(&req).map_err(|e| QueryError::Engine(e.to_string()))?;
+        let v = self.invoke(payload).await?;
         let reply: leasyd_worker::Reply =
             serde_json::from_value(v).map_err(|e| QueryError::Engine(e.to_string()))?;
         let reply = reply.resolve(self.results.0.as_ref(), &self.results.1).await?;
         let mut partial = reply.to_output()?.to_partial();
         (partial.cache_hits, partial.cache_misses) = (reply.cache_hits, reply.cache_misses);
         Ok(partial)
+    }
+
+    async fn run_sql(&self, req: SqlRequest) -> Result<SqlAnswer, QueryError> {
+        let payload = serde_json::to_vec(&req).map_err(|e| QueryError::Engine(e.to_string()))?;
+        let mut v = self.invoke(payload).await?;
+        // An answer too big for a Lambda response was put in the results bucket.
+        if let Some(location) = v.get("location").and_then(|l| l.as_str()).map(str::to_owned) {
+            let key = location
+                .strip_prefix(&format!("{}/", self.results.1))
+                .ok_or_else(|| QueryError::Engine(format!("unexpected answer location {location}")))?;
+            let path = object_store::path::Path::from(key);
+            let bytes = self
+                .results
+                .0
+                .get(&path)
+                .await
+                .map_err(|e| QueryError::Engine(e.to_string()))?
+                .bytes()
+                .await
+                .map_err(|e| QueryError::Engine(e.to_string()))?;
+            let _ = self.results.0.delete(&path).await;
+            v = serde_json::from_slice(&bytes).map_err(|e| QueryError::Engine(e.to_string()))?;
+        }
+        serde_json::from_value(v).map_err(|e| QueryError::Engine(e.to_string()))
     }
 }
 
