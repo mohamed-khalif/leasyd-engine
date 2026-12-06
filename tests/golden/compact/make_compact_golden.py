@@ -40,7 +40,7 @@ ATTRS = [a("obs.tenant", {"stringValue": "x"}), a("s", {"stringValue": "v"}), a(
          a("kv", {"kvlistValue": {"values": [a("k", {"stringValue": "\u00e9\u0001"})]}}), a("first-null", {"stringValue": None, "intValue": "7"}),
          a("empty", {}), a("plain", "text"), a("nullv", None), {"key": "novalue"}, a(7, {"stringValue": "numeric key"}),
          a("bytes", {"bytesValue": "AAE="}), a("d5", {"doubleValue": 2e-6}), a("both", {"stringValue": "s", "intValue": "9"}),
-         a("int-and-double", {"intValue": None, "doubleValue": 1.5})]
+         a("int-and-double", {"intValue": None, "doubleValue": 1.5}), a("request.id", {"stringValue": "\u00a0 ReQ-\u0130\t "})]
 RES = {"attributes": [a("service.name", {"stringValue": "edge svc/1"}), a("obs.tenant", {"stringValue": "t"}),
                       a("host.name", {"stringValue": "h"}), {"key": None, "value": {"stringValue": "nokey"}}]}
 EDGE = {

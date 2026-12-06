@@ -44,11 +44,17 @@ fn key_cols(signal: Signal) -> Vec<&'static str> {
     }
 }
 
+#[allow(clippy::too_many_lines, reason = "one comparison after another")]
 fn check(signal_dir: &str, signal: Signal) -> Vec<String> {
     let d = dir(signal_dir);
     let meta: Value = serde_json::from_slice(&std::fs::read(d.join("written.json")).unwrap()).unwrap();
     let raw = std::fs::read(d.join("raw.json.gz")).unwrap();
-    let got = leasyd_compact::compact(signal, &[raw], "golden", "2026-09-26", "20", 40).unwrap();
+    let opts = leasyd_compact::Options {
+        max_rows: 40,
+        ..leasyd_compact::Options::default()
+    };
+    let compacted = leasyd_compact::compact(signal, &[raw], "golden", "2026-09-26", "20", &opts).unwrap();
+    let got = &compacted.written;
     let want = meta["written"].as_array().unwrap();
     let mut problems = Vec::new();
     let summary = |w: &Value| {
@@ -70,6 +76,71 @@ fn check(signal_dir: &str, signal: Signal) -> Vec<String> {
             "{signal_dir} files:\n  rust   {got_s:#?}\n  python {want_s:#?}"
         ));
         return problems;
+    }
+    // Part 2: each file's filter, byte for byte, and the ID digests (as sets: DuckDB's order varies).
+    for (g, w) in got.iter().zip(want) {
+        let b = &w["bloom"];
+        let bits = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            b["bits"].as_str().unwrap(),
+        )
+        .unwrap();
+        let want_b = (
+            b["m"].as_u64().unwrap(),
+            b["k"].as_u64().unwrap(),
+            b["n"].as_u64().unwrap(),
+            bits,
+        );
+        let got_b = (g.bloom.m, g.bloom.k, g.bloom.n, g.bloom.bits.clone());
+        if got_b != want_b {
+            problems.push(format!(
+                "{}: filter m/k/n rust {:?} python {:?}{}",
+                g.relpath,
+                (got_b.0, got_b.1, got_b.2),
+                (want_b.0, want_b.1, want_b.2),
+                if got_b.3 == want_b.3 { "" } else { ", bits differ" }
+            ));
+        }
+    }
+    let mut want_d: Vec<(String, Vec<[u8; 12]>)> = meta["digests"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| {
+            let bytes =
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, v.as_str().unwrap())
+                    .unwrap();
+            let mut ds: Vec<[u8; 12]> = bytes.chunks(12).map(|c| c.try_into().unwrap()).collect();
+            ds.sort_unstable();
+            (k.clone(), ds)
+        })
+        .collect();
+    want_d.sort();
+    let mut got_d: Vec<(String, Vec<[u8; 12]>)> = compacted
+        .digests
+        .iter()
+        .flat_map(|((day, hour), groups)| {
+            groups.iter().map(move |(g, bytes)| {
+                (
+                    format!("{day}/{hour}/{g}"),
+                    bytes.chunks(12).map(|c| c.try_into().unwrap()).collect(),
+                )
+            })
+        })
+        .collect();
+    got_d.sort();
+    if got_d != want_d {
+        problems.push(format!(
+            "{signal_dir} digests: rust {:?}, python {:?}",
+            got_d
+                .iter()
+                .map(|(k, v)| (k.clone(), v.len()))
+                .collect::<Vec<_>>(),
+            want_d
+                .iter()
+                .map(|(k, v)| (k.clone(), v.len()))
+                .collect::<Vec<_>>()
+        ));
     }
     for (g, w) in got.iter().zip(want) {
         let py = read(std::fs::read(d.join("parquet").join(w["relpath"].as_str().unwrap())).unwrap());

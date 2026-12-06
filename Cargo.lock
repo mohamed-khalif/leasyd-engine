@@ -2538,6 +2538,8 @@ version = "0.1.0"
 dependencies = [
  "arrow",
  "arrow-schema",
+ "base64 0.23.1",
+ "blake2",
  "bytes",
  "chrono",
  "flate2",

@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 arrow.workspace = true
 arrow-schema.workspace = true
+blake2 = "0.11"
 chrono.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 leasyd-ingest.workspace = true
@@ -20,6 +21,7 @@ parquet.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 bytes = "1"
+base64.workspace = true
 
 [lints]
 workspace = true

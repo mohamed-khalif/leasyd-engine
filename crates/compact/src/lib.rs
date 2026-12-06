@@ -8,6 +8,7 @@
     reason = "a faithful port of the DuckDB SQL"
 )]
 
+pub mod bloom;
 pub mod duck;
 pub mod rows;
 pub mod write;
@@ -41,6 +42,42 @@ pub fn hour_start_ns(dt: &str, hour: &str) -> Result<i64, String> {
     Ok(t.and_utc().timestamp_micros() * 1000)
 }
 
+/// Options of a compaction.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// Rows per file at most.
+    pub max_rows: usize,
+    /// Attributes whose values go into the filters.
+    pub bloom_attributes: Vec<String>,
+    /// False positives of each file's filter.
+    pub fpp: f64,
+    /// One filter over all the input's rows for every file (the fast lane).
+    pub one_bloom: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            max_rows: DEFAULT_MAX_ROWS_PER_FILE,
+            bloom_attributes: bloom::DEFAULT_BLOOM_ATTRIBUTES
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+            fpp: bloom::DEFAULT_FPP,
+            one_bloom: false,
+        }
+    }
+}
+
+/// What a compaction made.
+#[derive(Debug, Clone)]
+pub struct Compacted {
+    /// The files, each with its filter.
+    pub written: Vec<Written>,
+    /// Digests of the IDs, by (event day, hour) and group.
+    pub digests: std::collections::BTreeMap<(String, String), std::collections::BTreeMap<u8, Vec<u8>>>,
+}
+
 /// Compacts raw files of one signal into Parquet files (in memory), as `compact.compact()`.
 pub fn compact(
     signal: Signal,
@@ -48,13 +85,27 @@ pub fn compact(
     batch_id: &str,
     arrival_dt: &str,
     arrival_hour: &str,
-    max_rows: usize,
-) -> Result<Vec<Written>, String> {
+    opts: &Options,
+) -> Result<Compacted, String> {
     let fallback = hour_start_ns(arrival_dt, arrival_hour)?;
     let mut all = Vec::new();
     for raw in raw_files {
         let text = plain(raw)?;
         all.extend(rows::rows(signal, &text, fallback).map_err(|e| e.0)?);
     }
-    write::write(signal, all, batch_id, max_rows)
+    let attrs: Vec<&str> = if matches!(signal, Signal::Metrics | Signal::Profiles) {
+        Vec::new()
+    } else {
+        opts.bloom_attributes.iter().map(String::as_str).collect()
+    };
+    let digests = bloom::day_digests(all.iter(), &attrs);
+    let shared = opts
+        .one_bloom
+        .then(|| bloom::bloom_of(signal, all.iter(), &attrs, opts.fpp));
+    let written = write::write(signal, all, batch_id, opts.max_rows, &|rows| {
+        shared
+            .clone()
+            .unwrap_or_else(|| bloom::bloom_of(signal, rows.iter(), &attrs, opts.fpp))
+    })?;
+    Ok(Compacted { written, digests })
 }

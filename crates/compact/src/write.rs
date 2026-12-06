@@ -41,8 +41,10 @@ pub struct Written {
     pub max_ts: String,
     /// The Parquet file.
     pub bytes: Vec<u8>,
-    /// Its rows (for blooms and summaries).
+    /// Its rows (for summaries).
     pub batch: RecordBatch,
+    /// Its search filter.
+    pub bloom: crate::bloom::Bloom,
 }
 
 /// `[^A-Za-z0-9._-]` -> `_`, at most 128 characters, never empty.
@@ -105,6 +107,7 @@ pub fn write(
     rows: Vec<Row>,
     batch_id: &str,
     max_rows: usize,
+    bloom: &dyn Fn(&[Row]) -> crate::bloom::Bloom,
 ) -> Result<Vec<Written>, String> {
     // (service, dt, hour) groups, in order.
     let mut groups: std::collections::BTreeMap<(String, String, String), Vec<Row>> =
@@ -136,6 +139,7 @@ pub fn write(
                 max_ts: iso_us(hi),
                 bytes,
                 batch,
+                bloom: bloom(chunk),
             });
         }
     }
