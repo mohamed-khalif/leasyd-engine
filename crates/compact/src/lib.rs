@@ -13,6 +13,7 @@ pub mod catalog;
 pub mod duck;
 pub mod rows;
 pub mod seal;
+pub mod stage;
 pub mod summaries;
 pub mod worker;
 pub mod write;
@@ -37,6 +38,21 @@ pub fn plain(raw: &[u8]) -> Result<Vec<u8>, String> {
         data = out;
     }
     Ok(data)
+}
+
+/// A raw file as a stream of plain text, whatever its gzip layers (see `plain`).
+pub fn plain_reader(raw: &[u8]) -> Result<Box<dyn std::io::BufRead + '_>, String> {
+    let mut r: Box<dyn std::io::BufRead + '_> = Box::new(std::io::BufReader::with_capacity(1 << 20, raw));
+    loop {
+        let head = std::io::BufRead::fill_buf(&mut r).map_err(|e| format!("bad gzip: {e}"))?;
+        if !head.starts_with(b"\x1f\x8b") {
+            return Ok(r);
+        }
+        r = Box::new(std::io::BufReader::with_capacity(
+            1 << 20,
+            flate2::bufread::MultiGzDecoder::new(r),
+        ));
+    }
 }
 
 /// The start of the arrival hour (`dt`, `HH`) in nanoseconds: the time of items without one.
@@ -94,31 +110,24 @@ pub fn compact(
     opts: &Options,
 ) -> Result<Compacted, String> {
     let fallback = hour_start_ns(arrival_dt, arrival_hour)?;
-    let mut all = Vec::new();
+    let mut stager = stage::Stager::new(signal, opts, batch_id);
+    let mut rows = Vec::new();
     for raw in raw_files {
-        let text = plain(raw)?;
-        all.extend(rows::rows(signal, &text, fallback).map_err(|e| e.0)?);
+        // One line (one document, at most ~1 MB) at a time: the file is never unpacked whole.
+        let mut reader = plain_reader(raw)?;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let n = std::io::BufRead::read_until(&mut reader, b'\n', &mut line)
+                .map_err(|e| format!("bad gzip: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            rows::rows_of_line(signal, &line, fallback, &mut rows).map_err(|e| e.0)?;
+            stager.add(rows.drain(..))?;
+        }
     }
-    let attrs: Vec<&str> = if matches!(signal, Signal::Metrics | Signal::Profiles) {
-        Vec::new()
-    } else {
-        opts.bloom_attributes.iter().map(String::as_str).collect()
-    };
-    let digests = bloom::day_digests(all.iter(), &attrs);
-    let summaries = summaries::summarize(signal, &all, batch_id)?;
-    let shared = opts
-        .one_bloom
-        .then(|| bloom::bloom_of(signal, all.iter(), &attrs, opts.fpp));
-    let written = write::write(signal, all, batch_id, opts.max_rows, &|rows| {
-        shared
-            .clone()
-            .unwrap_or_else(|| bloom::bloom_of(signal, rows.iter(), &attrs, opts.fpp))
-    })?;
-    Ok(Compacted {
-        written,
-        summaries,
-        digests,
-    })
+    stager.finish()
 }
 
 /// Lower-case hex.

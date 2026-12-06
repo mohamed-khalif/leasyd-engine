@@ -72,3 +72,10 @@ subscriptions, CloudWatch metrics and logs, profiles (protobuf and JSON) and bro
 Known differences (requests no exporter sends): a JSON body with an unpaired `\ud800` escape is
 refused (Python keeps it); error messages that quote a parser's own words differ in those words;
 where the Python ingest crashes (a 502 from API Gateway) the Rust one answers 400 or 500.
+
+Compaction's memory and files (1M log records, 96 MB of raw files, one machine): Rust 29 s, peak
+0.9 GB, 74 MB of Parquet; Python + DuckDB 47 s, 1.4 GB, 76 MB. Rows become Arrow columns per group
+as they are read (each resource's attributes kept once) and files are written in row-group slices,
+so memory grows ~8.5 MB per MB of raw input: a full 200 MB chunk ~1.9 GB, under the worker's 3 GB.
+Files: dictionaries only for columns whose values repeat, plain otherwise (as DuckDB), and times as
+deltas (DuckDB and DataFusion read them; the same rows checked through DuckDB).

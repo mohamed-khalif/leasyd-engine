@@ -59,7 +59,11 @@ impl Bloom {
 
     /// Adds one item.
     pub fn add(&mut self, item: &str) {
-        let d = blake2::Blake2b::<blake2::digest::consts::U16>::digest(item.as_bytes());
+        self.add_digest(&item_digest(item));
+    }
+
+    /// Adds an item by its 16-byte digest (`item_digest`).
+    pub fn add_digest(&mut self, d: &[u8; 16]) {
         let h1 = u128::from(u64::from_le_bytes(d[..8].try_into().unwrap_or([0; 8])));
         let h2 = u128::from(u64::from_le_bytes(d[8..].try_into().unwrap_or([0; 8])) | 1);
         let m = u128::from(self.m);
@@ -67,6 +71,16 @@ impl Bloom {
             let p = usize::try_from((h1 + i * h2) % m).unwrap_or(0);
             self.bits[p >> 3] |= 1 << (p & 7);
         }
+    }
+
+    /// A filter holding exactly these distinct items, given by their digests.
+    #[must_use]
+    pub fn from_digests(digests: &std::collections::HashSet<[u8; 16]>, fpp: f64) -> Self {
+        let mut b = Self::for_capacity(digests.len() as u64, fpp);
+        for d in digests {
+            b.add_digest(d);
+        }
+        b
     }
 
     /// A filter holding exactly `terms` (distinct).
@@ -78,6 +92,15 @@ impl Bloom {
         }
         b
     }
+}
+
+/// An item's 16-byte digest (blake2b), from which its bit positions come.
+#[must_use]
+pub fn item_digest(item: &str) -> [u8; 16] {
+    let d = blake2::Blake2b::<blake2::digest::consts::U16>::digest(item.as_bytes());
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&d);
+    out
 }
 
 /// `trim()`: `DuckDB` removes space separators (not tabs or newlines).

@@ -106,7 +106,6 @@ pub fn summarize(signal: Signal, rows: &[Row], batch_id: &str) -> Result<Vec<Sum
                     min_ts: iso_us(hr.first().map_or(0, |r| r.0)),
                     max_ts: iso_us(hr.last().map_or(0, |r| r.0)),
                     bytes,
-                    batch,
                     bloom: Bloom::for_capacity(0, DEFAULT_FPP),
                 },
             });
@@ -285,7 +284,7 @@ fn rum(rows: &[Row]) -> Vec<SumRow> {
                     one_str(body.as_deref()),
                     i32s(std::iter::once(*severity_number)),
                     maps(&map_dt, std::iter::once(attributes)),
-                    maps(&map_dt, std::iter::once(&r.resource_attributes)),
+                    maps(&map_dt, std::iter::once(r.resource_attributes.as_ref())),
                 ],
             )),
             _ => None,

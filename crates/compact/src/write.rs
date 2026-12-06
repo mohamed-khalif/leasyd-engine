@@ -14,6 +14,7 @@ use leasyd_schema::Signal;
 use parquet::arrow::ArrowWriter;
 use parquet::basic::{Compression, ZstdLevel};
 use parquet::file::properties::WriterProperties;
+use parquet::schema::types::ColumnPath;
 
 use crate::rows::{Cols, Map, Row};
 
@@ -41,8 +42,6 @@ pub struct Written {
     pub max_ts: String,
     /// The Parquet file.
     pub bytes: Vec<u8>,
-    /// Its rows (for summaries).
-    pub batch: RecordBatch,
     /// Its search filter.
     pub bloom: crate::bloom::Bloom,
 }
@@ -114,7 +113,10 @@ pub fn write(
         std::collections::BTreeMap::new();
     for r in rows {
         let (dt, hour) = day_hour(r.ts_us());
-        groups.entry((r.service.clone(), dt, hour)).or_default().push(r);
+        groups
+            .entry((r.service.to_string(), dt, hour))
+            .or_default()
+            .push(r);
     }
     let mut out = Vec::new();
     for ((service, dt, hour), mut group) in groups {
@@ -138,7 +140,6 @@ pub fn write(
                 min_ts: iso_us(lo),
                 max_ts: iso_us(hi),
                 bytes,
-                batch,
                 bloom: bloom(chunk),
             });
         }
@@ -146,14 +147,68 @@ pub fn write(
     Ok(out)
 }
 
-/// A batch as a zstd Parquet file.
-pub fn parquet_bytes(batch: &RecordBatch) -> Result<Vec<u8>, String> {
-    let props = WriterProperties::builder()
+/// Columns whose values repeat (dictionary-encoded, as `DuckDB` chooses for them); the rest (times,
+/// ids, messages, attribute values) are written plain, which compresses better for values that are
+/// mostly distinct.
+const DICTIONARY_COLUMNS: [&str; 22] = [
+    "service",
+    "severity_number",
+    "severity_text",
+    "scope_name",
+    "attributes.key_value.key",
+    "resource_attributes.key_value.key",
+    "resource_attributes.key_value.value",
+    "name",
+    "kind",
+    "status_code",
+    "status_message",
+    "metric_name",
+    "metric_type",
+    "unit",
+    "description",
+    "temporality",
+    "is_monotonic",
+    "flags",
+    "profile_type",
+    "frames.list.element",
+    "events.list.element.name",
+    "gen_ai_operation",
+];
+
+/// Time columns, written as deltas (sorted or nearly so within a file): 2% smaller files than
+/// `DuckDB`'s, which reads them (as `DataFusion` does).
+const DELTA_COLUMNS: [&str; 6] = [
+    "ts",
+    "ts_unix_nano",
+    "observed_ts",
+    "end_ts",
+    "start_ts",
+    "duration_ns",
+];
+
+/// The Parquet writer's settings.
+pub fn writer_props() -> Result<WriterProperties, String> {
+    let mut b = WriterProperties::builder()
         .set_compression(Compression::ZSTD(
             ZstdLevel::try_new(3).map_err(|e| e.to_string())?,
         ))
         .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
-        .build();
+        .set_dictionary_enabled(false);
+    for c in DICTIONARY_COLUMNS {
+        b = b.set_column_dictionary_enabled(
+            ColumnPath::from(c.split('.').map(str::to_owned).collect::<Vec<_>>()),
+            true,
+        );
+    }
+    for c in DELTA_COLUMNS {
+        b = b.set_column_encoding(ColumnPath::from(c), parquet::basic::Encoding::DELTA_BINARY_PACKED);
+    }
+    Ok(b.build())
+}
+
+/// A batch as a zstd Parquet file.
+pub fn parquet_bytes(batch: &RecordBatch) -> Result<Vec<u8>, String> {
+    let props = writer_props()?;
     let mut buf = Vec::new();
     let mut w = ArrowWriter::try_new(&mut buf, batch.schema(), Some(props)).map_err(|e| e.to_string())?;
     w.write(batch).map_err(|e| e.to_string())?;
@@ -266,10 +321,10 @@ pub fn batch(signal: Signal, rows: &[Row]) -> Result<RecordBatch, String> {
     let f = schema.fields();
     let common_ts = ts_us(rows.iter().map(|r| Some(r.ts_us())));
     let ts_ns = i64s(rows.iter().map(|r| Some(r.ts_ns)));
-    let service = strings(rows.iter().map(|r| Some(r.service.as_str())));
+    let service = strings(rows.iter().map(|r| Some(&*r.service)));
     let res = maps(
         field_of(f, "resource_attributes").data_type(),
-        rows.iter().map(|r| &r.resource_attributes),
+        rows.iter().map(|r| r.resource_attributes.as_ref()),
     );
     let columns: Vec<ArrayRef> = match signal {
         Signal::Logs => {

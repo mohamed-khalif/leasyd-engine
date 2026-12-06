@@ -2,6 +2,8 @@
 //! item, per signal, as `compact.py`'s SQL makes them (`_logs_sql`, `_traces_sql`, `_metrics_sql`,
 //! `_profiles_sql`).
 
+use std::sync::Arc;
+
 use leasyd_ingest::json::{self, J};
 use leasyd_schema::Signal;
 
@@ -121,10 +123,10 @@ pub struct Metric {
 pub struct Row {
     /// Nanoseconds (the item's time, else the arrival hour's start).
     pub ts_ns: i64,
-    /// `service.name`, or `unknown`.
-    pub service: String,
-    /// Resource attributes without `obs.*`.
-    pub resource_attributes: Map,
+    /// `service.name`, or `unknown` (shared by the resource's rows).
+    pub service: Arc<str>,
+    /// Resource attributes without `obs.*` (shared by the resource's rows).
+    pub resource_attributes: Arc<Map>,
     /// The rest.
     pub cols: Cols,
 }
@@ -188,14 +190,18 @@ fn nonempty(s: Option<String>) -> Option<String> {
     s.filter(|s| !s.is_empty())
 }
 
+/// A resource's service and attributes, shared by its rows.
+type Res = (Arc<str>, Arc<Map>);
+
 /// Each document's resources, with their attributes (and the resource's list of scopes).
-fn resources<'a>(doc: &'a J, top: &str) -> R<Vec<(Map, Option<&'a J>)>> {
+fn resources<'a>(doc: &'a J, top: &str) -> R<Vec<(Res, Option<&'a J>)>> {
     let mut out = Vec::new();
     for r in arr(doc.get(top), top)?.unwrap_or(&[]) {
         let Some(r) = obj(Some(r), top)? else { continue };
         let res = obj(r.get("resource"), "resource")?;
         let attrs = attr_map(res.and_then(|x| x.get("attributes")), true, "resource.attributes")?;
-        out.push((attrs, Some(r)));
+        let service: Arc<str> = Arc::from(service_of(&attrs).as_str());
+        out.push(((service, Arc::new(attrs)), Some(r)));
     }
     Ok(out)
 }
@@ -227,21 +233,26 @@ fn items<'a>(v: Option<&'a J>, what: &str) -> R<Vec<&'a J>> {
 pub fn rows(signal: Signal, text: &[u8], fallback_ns: i64) -> R<Vec<Row>> {
     let mut out = Vec::new();
     for line in text.split(|c| *c == b'\n') {
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
-        let doc = json::parse(line).map_err(|e| ReadError(format!("bad JSON: {}", e.0)))?;
-        if !matches!(doc, J::Obj(_)) {
-            return Err(ReadError("a line is not a JSON object".into()));
-        }
-        match signal {
-            Signal::Logs => logs(&doc, fallback_ns, &mut out)?,
-            Signal::Spans => spans(&doc, fallback_ns, &mut out)?,
-            Signal::Metrics => metrics(&doc, fallback_ns, &mut out)?,
-            Signal::Profiles => profiles(&doc, fallback_ns, &mut out)?,
-        }
+        rows_of_line(signal, line, fallback_ns, &mut out)?;
     }
     Ok(out)
+}
+
+/// The rows of one line (one document) of a raw file.
+pub fn rows_of_line(signal: Signal, line: &[u8], fallback_ns: i64, out: &mut Vec<Row>) -> R<()> {
+    if line.iter().all(u8::is_ascii_whitespace) {
+        return Ok(());
+    }
+    let doc = json::parse(line).map_err(|e| ReadError(format!("bad JSON: {}", e.0)))?;
+    if !matches!(doc, J::Obj(_)) {
+        return Err(ReadError("a line is not a JSON object".into()));
+    }
+    match signal {
+        Signal::Logs => logs(&doc, fallback_ns, out),
+        Signal::Spans => spans(&doc, fallback_ns, out),
+        Signal::Metrics => metrics(&doc, fallback_ns, out),
+        Signal::Profiles => profiles(&doc, fallback_ns, out),
+    }
 }
 
 fn logs(doc: &J, fallback: i64, out: &mut Vec<Row>) -> R<()> {
@@ -252,8 +263,8 @@ fn logs(doc: &J, fallback: i64, out: &mut Vec<Row>) -> R<()> {
                 let observed = ns(lr.get("observedTimeUnixNano"));
                 out.push(Row {
                     ts_ns: ns(lr.get("timeUnixNano")).or(observed).unwrap_or(fallback),
-                    service: service_of(&res),
-                    resource_attributes: res.clone(),
+                    service: Arc::clone(&res.0),
+                    resource_attributes: Arc::clone(&res.1),
                     cols: Cols::Log {
                         observed_ns: observed,
                         severity_number: int_col(lr.get("severityNumber"), I32.0, I32.1, "severityNumber")?
@@ -297,8 +308,8 @@ fn spans(doc: &J, fallback: i64, out: &mut Vec<Row>) -> R<()> {
                 }
                 out.push(Row {
                     ts_ns: ns(sp.get("startTimeUnixNano")).unwrap_or(fallback),
-                    service: service_of(&res),
-                    resource_attributes: res.clone(),
+                    service: Arc::clone(&res.0),
+                    resource_attributes: Arc::clone(&res.1),
                     cols: Cols::Span {
                         end_ns: ns(sp.get("endTimeUnixNano")),
                         name: varchar(sp.get("name")),
@@ -431,8 +442,8 @@ fn metrics(doc: &J, fallback: i64, out: &mut Vec<Row>) -> R<()> {
                         }
                         out.push(Row {
                             ts_ns: ns(p.get("timeUnixNano")).unwrap_or(fallback),
-                            service: service_of(&res),
-                            resource_attributes: res.clone(),
+                            service: Arc::clone(&res.0),
+                            resource_attributes: Arc::clone(&res.1),
                             cols: Cols::Metric(Box::new(row)),
                         });
                     }
@@ -458,8 +469,8 @@ fn profiles(doc: &J, fallback: i64, out: &mut Vec<Row>) -> R<()> {
             }
             out.push(Row {
                 ts_ns: ns(pr.get("t")).unwrap_or(fallback),
-                service: service_of(&res),
-                resource_attributes: res.clone(),
+                service: Arc::clone(&res.0),
+                resource_attributes: Arc::clone(&res.1),
                 cols: Cols::Profile {
                     profile_type: varchar(pr.get("type")).unwrap_or_else(|| "cpu".to_owned()),
                     value,
