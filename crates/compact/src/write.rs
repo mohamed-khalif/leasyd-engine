@@ -206,11 +206,22 @@ pub fn writer_props() -> Result<WriterProperties, String> {
     Ok(b.build())
 }
 
+/// A Parquet writer into `buf` with `writer_props`, without the Arrow schema copy in the footer
+/// (as `DuckDB` writes them: smaller files; readers take the types from the Parquet schema).
+pub fn parquet_writer<'b>(
+    buf: &'b mut Vec<u8>,
+    schema: SchemaRef,
+) -> Result<ArrowWriter<&'b mut Vec<u8>>, String> {
+    let opts = parquet::arrow::arrow_writer::ArrowWriterOptions::new()
+        .with_properties(writer_props()?)
+        .with_skip_arrow_metadata(true);
+    ArrowWriter::try_new_with_options(buf, schema, opts).map_err(|e| e.to_string())
+}
+
 /// A batch as a zstd Parquet file.
 pub fn parquet_bytes(batch: &RecordBatch) -> Result<Vec<u8>, String> {
-    let props = writer_props()?;
     let mut buf = Vec::new();
-    let mut w = ArrowWriter::try_new(&mut buf, batch.schema(), Some(props)).map_err(|e| e.to_string())?;
+    let mut w = parquet_writer(&mut buf, batch.schema())?;
     w.write(batch).map_err(|e| e.to_string())?;
     w.close().map_err(|e| e.to_string())?;
     Ok(buf)

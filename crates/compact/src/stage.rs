@@ -9,11 +9,10 @@ use std::sync::Arc;
 use arrow::array::{Array, ArrayRef, AsArray, MapArray, RecordBatch, StringArray};
 use arrow::datatypes::{Int64Type, TimestampMicrosecondType};
 use leasyd_schema::Signal;
-use parquet::arrow::ArrowWriter;
 
 use crate::bloom::{self, Bloom, item_digest};
 use crate::rows::{Cols, Map, Row};
-use crate::write::{ROW_GROUP_ROWS, Written, batch, field_of, iso_us, maps, safe_service, writer_props};
+use crate::write::{ROW_GROUP_ROWS, Written, batch, field_of, iso_us, maps, parquet_writer, safe_service};
 use crate::{Compacted, Options};
 
 /// Rows turned into columns at a time, per group.
@@ -245,8 +244,7 @@ impl<'a> Stager<'a> {
                 self.batch_id
             );
             let mut buf = Vec::new();
-            let mut w = ArrowWriter::try_new(&mut buf, schema.clone(), Some(writer_props()?))
-                .map_err(|e| e.to_string())?;
+            let mut w = parquet_writer(&mut buf, schema.clone())?;
             let (mut lo, mut hi) = (i64::MAX, i64::MIN);
             let mut terms: HashSet<[u8; 16]> = HashSet::new();
             for slice in rows.chunks(ROW_GROUP_ROWS) {

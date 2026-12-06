@@ -79,3 +79,8 @@ as they are read (each resource's attributes kept once) and files are written in
 so memory grows ~8.5 MB per MB of raw input: a full 200 MB chunk ~1.9 GB, under the worker's 3 GB.
 Files: dictionaries only for columns whose values repeat, plain otherwise (as DuckDB), and times as
 deltas (DuckDB and DataFusion read them; the same rows checked through DuckDB).
+
+Side by side on real raw files (`tests/golden/compact/side_by_side.py`, 2026-12-06: the 156 raw files
+waiting then, 1,040 rows of logs, traces and metrics): the same files, rows, filters, digests and
+summaries; Rust 39 ms, Python 448 ms. Files are written without the Arrow schema copy in the
+footer (as DuckDB); on files this small the page statistics still make them ~10% bigger (5 KB).
