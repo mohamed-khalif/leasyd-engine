@@ -2538,15 +2538,20 @@ version = "0.1.0"
 dependencies = [
  "arrow",
  "arrow-schema",
+ "async-trait",
  "base64 0.23.1",
  "blake2",
  "bytes",
  "chrono",
  "flate2",
+ "futures",
  "leasyd-ingest",
  "leasyd-schema",
+ "object_store",
  "parquet",
  "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]
@@ -2610,6 +2615,7 @@ dependencies = [
  "chrono",
  "futures",
  "lambda_runtime",
+ "leasyd-compact",
  "leasyd-coordinator",
  "leasyd-index",
  "leasyd-ingest",

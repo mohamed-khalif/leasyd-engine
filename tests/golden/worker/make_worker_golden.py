@@ -1,0 +1,119 @@
+"""Golden run of the current compaction Lambdas (handler.dispatcher and handler.worker), in a fake AWS
+(moto), for the Rust ones to match.
+
+    LEASYD=/path/to/Leasyd python tests/golden/worker/make_worker_golden.py
+
+Scenario: raw files of two hours and two signals for one tenant (one hour split into two chunks,
+MAX_INPUT_FILES=2), one raw file already indexed by the fast lane (handler.recent_indexer), so the
+worker retires its entries, and a file with 1,500 trace ids, whose filter is too big for the index
+entry (it goes to S3). Writes state.json: "before" (the bucket and tables after the fast lane, which
+the Rust run starts from) and "after" (after the dispatcher and its workers).
+"""
+import base64
+import gzip
+import json
+import os
+import random
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LEASYD = os.environ.get("LEASYD", os.path.join(HERE, "..", "..", "..", "..", "Leasyd"))
+os.environ.update(AWS_DEFAULT_REGION="us-east-1", AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing",
+                  BUCKET="obs-data", INDEX_TABLE="obs-index", USAGE_TABLE="obs-usage", WORKER_FUNCTION="obs-compaction-worker",
+                  COMPACT_SIGNALS="logs,traces", MAX_INPUT_FILES="2", GRACE_MINUTES="10")
+sys.path.insert(0, os.path.join(LEASYD, "services", "compaction"))
+
+import boto3  # noqa: E402
+from moto import mock_aws  # noqa: E402
+
+H = 1_790_452_800 * 10**9
+TENANT = "acme"
+
+
+def doc_logs(service, n, t0, trace_ids=False, seed=0):
+    rnd = random.Random(seed)
+    return {"resourceLogs": [{"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": service}}]},
+                              "scopeLogs": [{"scope": {"name": "s"}, "logRecords": [
+                                  {"timeUnixNano": str(t0 + i * 10**9), "severityNumber": 9, "body": {"stringValue": f"m{i}"},
+                                   **({"traceId": "%032x" % rnd.getrandbits(128)} if trace_ids or i % 3 == 0 else {}),
+                                   "attributes": [{"key": "request.id", "value": {"stringValue": f"r{i}"}}]}
+                                  for i in range(n)]}]}]}
+
+
+def doc_spans(n, t0):
+    out = []
+    for svc, parent_svc in (("web", None), ("api", "web")):
+        spans = [{"traceId": "%032x" % i, "spanId": f"{svc}{i:012d}", "name": "op", "kind": 2,
+                  **({"parentSpanId": f"web{i:012d}"} if parent_svc else {}),
+                  "startTimeUnixNano": str(t0 + i * 10**9), "endTimeUnixNano": str(t0 + i * 10**9 + 5000),
+                  "status": {"code": 2 if i % 5 == 0 else 0}} for i in range(n)]
+        out.append({"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": svc}}]},
+                    "scopeSpans": [{"spans": spans}]})
+    return {"resourceSpans": out}
+
+
+def raw(*docs):
+    return b"".join(gzip.compress((json.dumps(d, separators=(",", ":")) + "\n").encode(), mtime=0) for d in docs)
+
+
+RAW = {
+    "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f1.json.gz": raw(doc_logs("web", 20, H), doc_logs("api", 5, H + 3600 * 10**9 + 7)),
+    "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f2.json.gz": raw(doc_logs("web", 1500, H + 60, trace_ids=True, seed=1)),
+    "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f3.json.gz": raw(doc_logs("db svc", 4, H + 9)),
+    "_incoming/tenant=acme/logs/dt=2026-09-26/hour=21/g1.json.gz": raw(doc_logs("web", 3, H + 3600 * 10**9 + 1)),
+    "_incoming/tenant=acme/traces/dt=2026-09-26/hour=20/t1.json.gz": raw(doc_spans(30, H)),
+}
+FAST = "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f3.json.gz"
+
+
+def dump(s3, ddb):
+    objects = {}
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket="obs-data"):
+        for o in page.get("Contents", []):
+            objects[o["Key"]] = base64.b64encode(s3.get_object(Bucket="obs-data", Key=o["Key"])["Body"].read()).decode()
+    tables = {}
+    for t in ("obs-index", "obs-usage"):
+        items = []
+        for page in ddb.get_paginator("scan").paginate(TableName=t):
+            items += page["Items"]
+        for it in items:
+            for v in it.values():
+                if "B" in v:
+                    v["B"] = base64.b64encode(v["B"]).decode()
+        tables[t] = sorted(items, key=lambda i: json.dumps(i, sort_keys=True))
+    return {"objects": objects, "tables": tables}
+
+
+@mock_aws
+def main():
+    s3 = boto3.client("s3")
+    ddb = boto3.client("dynamodb")
+    s3.create_bucket(Bucket="obs-data")
+    ddb.create_table(TableName="obs-index", KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+                     AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"}],
+                     BillingMode="PAY_PER_REQUEST")
+    ddb.create_table(TableName="obs-usage", KeySchema=[{"AttributeName": "tenant", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+                     AttributeDefinitions=[{"AttributeName": "tenant", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"}],
+                     BillingMode="PAY_PER_REQUEST")
+    for k, body in RAW.items():
+        s3.put_object(Bucket="obs-data", Key=k, Body=body)
+    import handler
+    handler.s3, handler.ddb = s3, ddb
+    handler.cw = type("CW", (), {"put_metric_data": lambda self, **kw: None})()
+    ctx = type("Ctx", (), {"aws_request_id": "req-1"})()
+    handler.recent_indexer({"detail": {"object": {"key": FAST}}, "time": "2026-09-26T21:05:00Z"}, ctx)
+    before = dump(s3, ddb)
+    invoked = []
+    handler._invoke_worker = lambda payload: invoked.append(payload)
+    result = handler.dispatcher({}, ctx)
+    for payload in invoked:
+        handler.worker(payload, ctx)
+    after = dump(s3, ddb)
+    with open(os.path.join(HERE, "state.json"), "w") as f:
+        json.dump({"before": before, "after": after, "dispatched": result, "invoked": invoked}, f, indent=1, sort_keys=True)
+    print("planned", len(result["planned"]), "workers", len(invoked), "objects", len(before["objects"]), "->", len(after["objects"]),
+          "index items", len(before["tables"]["obs-index"]), "->", len(after["tables"]["obs-index"]))
+
+
+if __name__ == "__main__":
+    main()

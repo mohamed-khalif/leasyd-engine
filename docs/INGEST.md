@@ -39,7 +39,9 @@ client -> obs-ingest (Rust) --PUT, then 200--> S3 Express: wal/<tenant>/<signal>
    b. each file's bloom filter and the day-filter digests (byte for byte);
    c. the summaries (`svc_1m`, `edge_1m`, `rum`);
    d. the worker (lease, write, index entries, commit, retire the fast lane's entries, delete inputs)
-      and the dispatcher (closed hours -> plans), with the same keys in S3 and DynamoDB;
+      and the dispatcher (closed hours -> plans), with the same keys in S3 and DynamoDB
+      (`tests/golden/worker/`, a run of the Python Lambdas in moto; Lambdas `compaction-dispatcher`
+      and `compaction-worker`; the summaries backfill stays on the Python worker for now);
    e. the day sealer.
 3. Fast lane in Rust (`recent_indexer`).
 4. File lookup in the coordinator (today `obs-index-lookup`).

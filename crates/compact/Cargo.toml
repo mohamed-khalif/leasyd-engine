@@ -9,6 +9,11 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+async-trait.workspace = true
+futures.workspace = true
+object_store.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 arrow.workspace = true
 arrow-schema.workspace = true
 blake2 = "0.11"
@@ -19,7 +24,10 @@ leasyd-schema.workspace = true
 parquet.workspace = true
 
 [dev-dependencies]
+object_store.workspace = true
 serde_json.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 bytes = "1"
 base64.workspace = true
 

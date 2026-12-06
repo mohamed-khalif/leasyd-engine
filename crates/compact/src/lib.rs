@@ -9,9 +9,11 @@
 )]
 
 pub mod bloom;
+pub mod catalog;
 pub mod duck;
 pub mod rows;
 pub mod summaries;
+pub mod worker;
 pub mod write;
 
 use std::io::Read as _;
@@ -116,4 +118,10 @@ pub fn compact(
         summaries,
         digests,
     })
+}
+
+/// Lower-case hex.
+#[must_use]
+pub fn pb_hex(b: &[u8]) -> String {
+    leasyd_ingest::pb::hex(b)
 }

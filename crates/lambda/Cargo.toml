@@ -19,6 +19,7 @@ chrono.workspace = true
 futures.workspace = true
 lambda_runtime.workspace = true
 leasyd-coordinator.workspace = true
+leasyd-compact.workspace = true
 leasyd-index.workspace = true
 leasyd-ingest.workspace = true
 leasyd-promql.workspace = true
