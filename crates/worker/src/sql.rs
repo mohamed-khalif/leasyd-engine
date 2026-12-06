@@ -23,6 +23,8 @@ use crate::{Stores, table, udf};
 
 /// Longest SQL accepted.
 pub const SQL_MAX_LENGTH: usize = 20_000;
+/// Files read at once (each file costs S3 round trips, however small).
+pub const SQL_READ_PARALLEL: usize = 64;
 /// Most rows an answer holds (more and it is marked truncated).
 pub const SQL_MAX_ROWS: usize = 10_000;
 
@@ -172,7 +174,7 @@ fn naive(ts: &str) -> Result<String, QueryError> {
 /// A refused query (`check`), or one that fails to plan or run (`QueryError::Bad` with the reason).
 pub async fn run(req: &SqlRequest, stores: &Stores) -> Result<SqlAnswer, QueryError> {
     check(&req.sql)?;
-    let mut config = SessionConfig::new().with_target_partitions(4);
+    let mut config = SessionConfig::new().with_target_partitions(8);
     config.options_mut().sql_parser.dialect = datafusion::common::config::Dialect::DuckDB;
     let ctx = SessionContext::new_with_config(config);
     for (base, store) in stores {
@@ -186,15 +188,17 @@ pub async fn run(req: &SqlRequest, stores: &Stores) -> Result<SqlAnswer, QueryEr
     }
     let (start, end) = (naive(&req.start)?, naive(&req.end)?);
     for t in SqlTable::ALL {
-        let parts = req
+        let parts: Vec<table::Part> = req
             .tables
             .get(t.name)
             .map(|fs| fs.iter().map(crate::part_of).collect())
             .unwrap_or_default();
+        // Many small files: read up to SQL_READ_PARALLEL at once (one worker reads them all).
+        let streams = parts.len().clamp(1, SQL_READ_PARALLEL);
         let hidden = format!("_files_{}", t.name);
         ctx.register_table(
             hidden.as_str(),
-            Arc::new(table::PartsTable::new(t.schema(), parts, 4)),
+            Arc::new(table::PartsTable::new(t.schema(), parts, streams)),
         )
         .map_err(engine)?;
         // The table as the query sees it: its rows in [start, end).
