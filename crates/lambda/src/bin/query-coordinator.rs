@@ -16,6 +16,7 @@ use std::time::Instant;
 use aws_sdk_lambda::primitives::Blob;
 use lambda_runtime::{Error, LambdaEvent, service_fn};
 use leasyd_coordinator::answer;
+use leasyd_index::IndexCache;
 use leasyd_lambda::{LambdaWorkers, env, index_prefix, results_store, valid_tenant};
 use leasyd_query::plan::TARGET_BYTES_PER_WORKER;
 use leasyd_query::{FileRef, Query, QueryError, plan_chunks};
@@ -39,6 +40,9 @@ struct Ctx {
     workers: LambdaWorkers,
     lookup: String,
     max_workers: usize,
+    /// Bytes per worker (`BYTES_PER_WORKER`): fewer means more workers, each with less to read.
+    target_bytes: u64,
+    indexes: IndexCache,
 }
 
 async fn lookup(ctx: &Ctx, tenant: &str, q: &Query) -> Result<Vec<FileRef>, Error> {
@@ -80,8 +84,13 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Event>) -> Result<Value, Error> {
     let t_lookup = t0.elapsed();
     let t_index = Instant::now();
     let (files, pruned) = if leasyd_index::useful_for(&query) {
-        let indexes =
-            leasyd_index::load(ctx.workers.results.0.as_ref(), &index_prefix(&tenant), &found).await;
+        let indexes = leasyd_index::load(
+            ctx.workers.results.0.as_ref(),
+            &index_prefix(&tenant),
+            &found,
+            &ctx.indexes,
+        )
+        .await;
         leasyd_index::prune(&query, found.clone(), &indexes)
     } else {
         (found.clone(), leasyd_index::PruneStats::default())
@@ -89,16 +98,8 @@ async fn handle(ctx: &Ctx, event: LambdaEvent<Event>) -> Result<Value, Error> {
     let t_index = t_index.elapsed();
     let t1 = Instant::now();
     let max = max_workers.unwrap_or(ctx.max_workers).clamp(1, ctx.max_workers);
-    let workers = plan_chunks(&files, max, TARGET_BYTES_PER_WORKER).len();
-    let result = answer(
-        &tenant,
-        &query,
-        &files,
-        max,
-        TARGET_BYTES_PER_WORKER,
-        &ctx.workers,
-    )
-    .await;
+    let workers = plan_chunks(&files, max, ctx.target_bytes).len();
+    let result = answer(&tenant, &query, &files, max, ctx.target_bytes, &ctx.workers).await;
     let answer = match result {
         Ok(a) => a,
         Err(QueryError::Bad(msg)) => return Ok(json!({"error": msg})),
@@ -129,6 +130,11 @@ async fn main() -> Result<(), Error> {
         },
         lookup: env("LOOKUP_FUNCTION")?,
         max_workers: env("MAX_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(64),
+        target_bytes: env("BYTES_PER_WORKER")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(TARGET_BYTES_PER_WORKER),
+        indexes: IndexCache::default(),
     });
     lambda_runtime::run(service_fn(move |e| {
         let ctx = std::sync::Arc::clone(&ctx);

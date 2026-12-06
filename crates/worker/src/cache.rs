@@ -27,7 +27,7 @@ use crate::{Output, Part, Reply, Request, Stores, Task};
 /// queries compile or answers are encoded): old entries then simply stop matching.
 pub const VERSION: &str = "1";
 /// Files a worker works out at the same time.
-const PARALLEL: usize = 8;
+const PARALLEL: usize = 16;
 
 /// Somewhere to keep answers.
 pub trait Cache: Sync {

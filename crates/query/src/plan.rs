@@ -51,7 +51,7 @@ fn parquet() -> String {
 }
 
 /// Bytes one worker should read (the current engine's default).
-pub const TARGET_BYTES_PER_WORKER: u64 = 256 * 1024 * 1024;
+pub const TARGET_BYTES_PER_WORKER: u64 = 64 * 1024 * 1024;
 /// What opening a file costs, in bytes read (footer and column-chunk requests).
 pub const FILE_COST_BYTES: u64 = 1024 * 1024;
 
@@ -100,6 +100,9 @@ pub fn plan_chunks(files: &[FileRef], max_workers: usize, target_bytes: u64) -> 
 
 #[cfg(test)]
 mod tests {
+    /// The tests' sizes are for 256 MiB per worker.
+    const T256: u64 = 256 * 1024 * 1024;
+
     use super::*;
 
     fn file(name: &str, mb: u64) -> FileRef {
@@ -118,7 +121,7 @@ mod tests {
     #[test]
     fn splits_by_size_and_balances() {
         let files: Vec<FileRef> = (0..10).map(|i| file(&format!("f{i}"), 100)).collect();
-        let chunks = plan_chunks(&files, 64, TARGET_BYTES_PER_WORKER);
+        let chunks = plan_chunks(&files, 64, T256);
         assert_eq!(chunks.len(), 4); // 10 x 101 MB / 256 MB
         let sizes: Vec<usize> = chunks.iter().map(Vec::len).collect();
         assert!(sizes.iter().all(|&n| (2..=3).contains(&n)), "{sizes:?}");
@@ -129,15 +132,15 @@ mod tests {
     fn caps_workers_and_drops_duplicates() {
         let mut files: Vec<FileRef> = (0..100).map(|i| file(&format!("f{i}"), 100)).collect();
         files.push(file("f0", 100));
-        let chunks = plan_chunks(&files, 8, TARGET_BYTES_PER_WORKER);
+        let chunks = plan_chunks(&files, 8, T256);
         assert_eq!(chunks.len(), 8);
         assert_eq!(chunks.iter().map(Vec::len).sum::<usize>(), 100);
-        assert!(plan_chunks(&[], 8, TARGET_BYTES_PER_WORKER).is_empty());
+        assert!(plan_chunks(&[], 8, T256).is_empty());
     }
 
     #[test]
     fn a_big_file_is_shared_by_byte_ranges() {
-        let chunks = plan_chunks(&[file("big", 1000)], 64, TARGET_BYTES_PER_WORKER);
+        let chunks = plan_chunks(&[file("big", 1000)], 64, T256);
         assert_eq!(chunks.len(), 4);
         let mut ranges: Vec<(u64, u64)> = chunks.iter().flatten().map(|f| f.range.unwrap()).collect();
         ranges.sort_unstable();

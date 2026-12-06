@@ -271,7 +271,11 @@ pub struct PruneStats {
 /// no index for that file, so it's read whole). If every file is left out, the first is kept with no
 /// row groups, so the answer still has its shape (a count over no rows is one row saying 0).
 #[must_use]
-pub fn prune(q: &Query, files: Vec<FileRef>, indexes: &[Option<FileIndex>]) -> (Vec<FileRef>, PruneStats) {
+pub fn prune(
+    q: &Query,
+    files: Vec<FileRef>,
+    indexes: &[Option<std::sync::Arc<FileIndex>>],
+) -> (Vec<FileRef>, PruneStats) {
     let mut stats = PruneStats::default();
     let mut out = Vec::with_capacity(files.len());
     let mut first_dropped: Option<(FileRef, usize)> = None;
@@ -306,21 +310,54 @@ pub fn prune(q: &Query, files: Vec<FileRef>, indexes: &[Option<FileIndex>]) -> (
     (out, stats)
 }
 
-/// The indexes of `files`, in order, from a store (`prefix` as in `key`); a missing or unreadable
-/// index is None (that file is read whole). Fetched several at a time.
+/// Indexes already read, kept in memory between queries (files and their indexes never change).
+/// Only found indexes are kept: a missing one may be built later.
+#[derive(Default)]
+pub struct IndexCache {
+    kept: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<FileIndex>>>,
+}
+
+/// Indexes a cache holds at most (each is a few KB); when full it starts again empty.
+const CACHE_MAX: usize = 200_000;
+/// Index reads in flight at once.
+const LOAD_PARALLEL: usize = 256;
+
+impl IndexCache {
+    fn get(&self, path: &str) -> Option<std::sync::Arc<FileIndex>> {
+        self.kept.lock().ok()?.get(path).cloned()
+    }
+
+    fn put(&self, path: &str, index: &std::sync::Arc<FileIndex>) {
+        if let Ok(mut kept) = self.kept.lock() {
+            if kept.len() >= CACHE_MAX {
+                kept.clear();
+            }
+            kept.insert(path.to_owned(), std::sync::Arc::clone(index));
+        }
+    }
+}
+
+/// The indexes of `files`, in order: from the cache, else from a store (`prefix` as in `key`). A
+/// missing or unreadable index is None (that file is read whole).
 pub async fn load(
     store: &dyn object_store::ObjectStore,
     prefix: &str,
     files: &[FileRef],
-) -> Vec<Option<FileIndex>> {
+    cache: &IndexCache,
+) -> Vec<Option<std::sync::Arc<FileIndex>>> {
     use futures::StreamExt;
     use object_store::ObjectStoreExt;
     futures::stream::iter(files.iter().map(|f| async move {
+        if let Some(hit) = cache.get(&f.file_path) {
+            return Some(hit);
+        }
         let path = object_store::path::Path::from(key(prefix, &f.file_path));
         let bytes = store.get(&path).await.ok()?.bytes().await.ok()?;
-        decode(&bytes)
+        let index = std::sync::Arc::new(decode(&bytes)?);
+        cache.put(&f.file_path, &index);
+        Some(index)
     }))
-    .buffered(32)
+    .buffered(LOAD_PARALLEL)
     .collect()
     .await
 }

@@ -103,6 +103,7 @@ Resources:
           WORKER_FUNCTION: obs-engine-worker
           LOOKUP_FUNCTION: !Ref LookupFunction
           MAX_WORKERS: !Ref MaxWorkers
+          BYTES_PER_WORKER: "67108864"   # as the current engine is configured
           INDEX_PREFIX: _engine/index
       Tags:
         - { Key: project, Value: obs }

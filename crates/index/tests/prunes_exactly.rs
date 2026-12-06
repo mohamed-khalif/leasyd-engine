@@ -153,7 +153,7 @@ async fn pruned_answers_equal_full_answers() {
                 .unwrap()
                 .extend(shape.as_object().unwrap().clone());
             let q = query(&e);
-            let (kept, stats) = prune(&q, vec![file.clone()], &[Some(index.clone())]);
+            let (kept, stats) = prune(&q, vec![file.clone()], &[Some(Arc::new(index.clone()))]);
             skipped_groups += stats.row_groups_skipped;
             skipped_files += stats.files_skipped;
             if stats.files_skipped > 0 {
