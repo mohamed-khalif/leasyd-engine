@@ -16,6 +16,9 @@ if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   for p in $(aws iam list-role-policies --role-name "$ROLE" --query PolicyNames --output text); do
     aws iam delete-role-policy --role-name "$ROLE" --policy-name "$p"
   done
+  for a in $(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text); do
+    aws iam detach-role-policy --role-name "$ROLE" --policy-arn "$a"
+  done
   aws iam delete-role --role-name "$ROLE"
 fi
 aws s3 rm "s3://$DATA_BUCKET/_engine/" --recursive --region "$REGION" --only-show-errors
