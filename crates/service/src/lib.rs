@@ -3,7 +3,9 @@
 //! HTTP answers (`http`). Storage is behind small traits, implemented with AWS in `leasyd-lambda`
 //! and in memory for tests.
 
+pub mod api;
 pub mod http;
+pub mod jobs;
 pub mod limits;
 pub mod retention;
 
