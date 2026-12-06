@@ -21,6 +21,8 @@ pub enum Attr {
     M(Item),
     /// String set.
     SS(BTreeSet<String>),
+    /// Boolean.
+    Bool(bool),
 }
 
 impl Attr {
@@ -91,6 +93,14 @@ pub trait Catalog: Send + Sync {
     async fn add(&self, pk: &str, sk: &str, adds: Vec<(String, Attr)>) -> Result<(), String>;
     /// `SET` one attribute.
     async fn set(&self, pk: &str, sk: &str, name: &str, value: Attr) -> Result<(), String>;
+    /// `SET` attributes if `when`'s attribute equals its value -> false when it didn't.
+    async fn set_if(
+        &self,
+        pk: &str,
+        sk: &str,
+        sets: Vec<(String, Attr)>,
+        when: (String, Attr),
+    ) -> Result<bool, String>;
     /// Deletes an item (`owner`: only if its `owner` is that).
     async fn delete(&self, pk: &str, sk: &str, owner: Option<&str>) -> Result<(), String>;
     /// Puts many items.
@@ -179,6 +189,24 @@ impl Catalog for MemCatalog {
             .or_insert_with(|| Item::from([("pk".to_owned(), s(pk)), ("sk".to_owned(), s(sk))]));
         item.insert(name.to_owned(), value);
         Ok(())
+    }
+
+    async fn set_if(
+        &self,
+        pk: &str,
+        sk: &str,
+        sets: Vec<(String, Attr)>,
+        when: (String, Attr),
+    ) -> Result<bool, String> {
+        let mut idx = self.idx();
+        let Some(item) = idx.get_mut(&(pk.to_owned(), sk.to_owned())) else {
+            return Ok(false);
+        };
+        if item.get(&when.0) != Some(&when.1) {
+            return Ok(false);
+        }
+        item.extend(sets);
+        Ok(true)
     }
 
     async fn delete(&self, pk: &str, sk: &str, owner: Option<&str>) -> Result<(), String> {

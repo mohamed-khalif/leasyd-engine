@@ -12,6 +12,7 @@ pub mod bloom;
 pub mod catalog;
 pub mod duck;
 pub mod rows;
+pub mod seal;
 pub mod summaries;
 pub mod worker;
 pub mod write;

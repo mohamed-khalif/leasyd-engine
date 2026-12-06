@@ -11,7 +11,8 @@
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
-use leasyd_compact::catalog::{Attr, Catalog, Item, MemCatalog, key_of};
+use leasyd_compact::catalog::{Attr, Catalog, Item, MemCatalog};
+use leasyd_compact::seal::{Period, SealSettings, seal_run};
 use leasyd_compact::worker::{Settings, dispatch, work};
 use object_store::memory::InMemory;
 use object_store::path::Path;
@@ -37,6 +38,7 @@ fn attr(v: &Value) -> Attr {
                 .map(|s| s.as_str().unwrap().to_owned())
                 .collect(),
         ),
+        "BOOL" => Attr::Bool(x.as_bool().unwrap()),
         other => panic!("attribute type {other}"),
     }
 }
@@ -50,12 +52,13 @@ fn item(v: &Value) -> Item {
 }
 
 /// Fields that differ by design: times, and Parquet sizes (another writer).
-const VOLATILE: [&str; 5] = [
+const VOLATILE: [&str; 6] = [
     "compacted_at",
     "planned_at",
     "size_bytes",
     "stored_bytes",
     "indexed_at",
+    "sealed_at",
 ];
 
 fn normalized(items: impl Iterator<Item = Item>) -> Vec<String> {
@@ -126,9 +129,82 @@ async fn same_objects_and_catalog_as_python() {
         work(&store, &cat, &cfg, p, "req-1", now).await.unwrap();
     }
 
+    let mut problems = check_state(&store, &cat, &state["after"], "after the workers").await;
+
+    // Part 5: the day sealer, as Python ran it: one hour on request, then two scheduled runs.
+    let scfg = SealSettings::default();
+    let hour = Period {
+        tenant: "acme".into(),
+        signal: "logs".into(),
+        day: "2026-09-26".into(),
+        hour: Some("20".into()),
+    };
+    let r = seal_run(&store, &cat, &scfg, now, "req-2", Some(hour), &|| false)
+        .await
+        .unwrap();
+    assert_eq!(r, state["seal_hour"]);
+    problems.extend(check_state(&store, &cat, &state["after_hour"], "after sealing the hour").await);
+    let r = seal_run(&store, &cat, &scfg, now, "req-2", None, &|| false)
+        .await
+        .unwrap();
+    assert_eq!(r, state["seal1"]);
+    problems.extend(check_state(&store, &cat, &state["after_seal1"], "after sealing the days").await);
+    let r = seal_run(&store, &cat, &scfg, now, "req-2", None, &|| false)
+        .await
+        .unwrap();
+    assert_eq!(r, state["seal2"]);
+    problems.extend(check_state(&store, &cat, &state["after_seal2"], "after deleting the digests").await);
+
+    // A late raw file after the digests are gone, then a scheduled seal and a forced one of its hour.
+    let late = base64::engine::general_purpose::STANDARD
+        .decode(state["late_raw"].as_str().unwrap())
+        .unwrap();
+    store
+        .put(
+            &Path::from("_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/late.json.gz"),
+            PutPayload::from(late),
+        )
+        .await
+        .unwrap();
+    invoked.lock().unwrap().clear();
+    dispatch(&store, &cat, &cfg, "req-1", now, &invoke).await.unwrap();
+    let payloads = invoked.lock().unwrap().clone();
+    assert_eq!(
+        Value::Array(payloads.clone()),
+        state["late_invoked"],
+        "late workers"
+    );
+    for p in &payloads {
+        work(&store, &cat, &cfg, p, "req-1", now).await.unwrap();
+    }
+    let r = seal_run(&store, &cat, &scfg, now, "req-2", None, &|| false)
+        .await
+        .unwrap();
+    assert_eq!(r, state["seal3"]);
+    let hour = Period {
+        tenant: "acme".into(),
+        signal: "logs".into(),
+        day: "2026-09-26".into(),
+        hour: Some("20".into()),
+    };
+    let r = seal_run(&store, &cat, &scfg, now, "req-2", Some(hour), &|| false)
+        .await
+        .unwrap();
+    assert_eq!(r, state["seal4"]);
+    problems.extend(check_state(&store, &cat, &state["after_late"], "after the late file").await);
+    assert!(
+        problems.is_empty(),
+        "{} differences:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// The bucket and catalog against a recorded state.
+async fn check_state(store: &InMemory, cat: &MemCatalog, want_state: &Value, when: &str) -> Vec<String> {
     // Objects: the same keys; filters byte for byte, digests as sets.
     let mut problems = Vec::new();
-    let want = state["after"]["objects"].as_object().unwrap();
+    let want = want_state["objects"].as_object().unwrap();
     let got: Vec<String> = {
         use futures::TryStreamExt as _;
         let metas: Vec<_> = store.list(None).try_collect().await.unwrap();
@@ -171,7 +247,7 @@ async fn same_objects_and_catalog_as_python() {
     // Catalog and usage items.
     let got_index = normalized(cat.index.lock().unwrap().values().cloned());
     let want_index = normalized(
-        state["after"]["tables"]["obs-index"]
+        want_state["tables"]["obs-index"]
             .as_array()
             .unwrap()
             .iter()
@@ -185,7 +261,7 @@ async fn same_objects_and_catalog_as_python() {
     }
     let got_usage = normalized(cat.usage.lock().unwrap().values().cloned());
     let want_usage = normalized(
-        state["after"]["tables"]["obs-usage"]
+        want_state["tables"]["obs-usage"]
             .as_array()
             .unwrap()
             .iter()
@@ -196,11 +272,5 @@ async fn same_objects_and_catalog_as_python() {
             "usage:\n  rust   {got_usage:#?}\n  python {want_usage:#?}"
         ));
     }
-    let _ = key_of;
-    assert!(
-        problems.is_empty(),
-        "{} differences:\n{}",
-        problems.len(),
-        problems.join("\n")
-    );
+    problems.into_iter().map(|p| format!("{when}: {p}")).collect()
 }

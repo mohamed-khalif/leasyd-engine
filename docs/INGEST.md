@@ -42,7 +42,8 @@ client -> obs-ingest (Rust) --PUT, then 200--> S3 Express: wal/<tenant>/<signal>
       and the dispatcher (closed hours -> plans), with the same keys in S3 and DynamoDB
       (`tests/golden/worker/`, a run of the Python Lambdas in moto; Lambdas `compaction-dispatcher`
       and `compaction-worker`; the summaries backfill stays on the Python worker for now);
-   e. the day sealer.
+   e. the day sealer (`seal.rs`, Lambda `day-sealer`): the same filters and catalog items as
+      `handler.sealer`, through sealing an hour, the days, deleting old digests and a late file.
 3. Fast lane in Rust (`recent_indexer`).
 4. File lookup in the coordinator (today `obs-index-lookup`).
 5. Switch: the alerting and synthetics functions still use the tenant Firehose streams until they

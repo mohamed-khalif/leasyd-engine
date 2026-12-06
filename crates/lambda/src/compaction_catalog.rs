@@ -28,6 +28,7 @@ fn to_av(a: &Attr) -> AttributeValue {
         Attr::L(l) => AttributeValue::L(l.iter().map(to_av).collect()),
         Attr::M(m) => AttributeValue::M(m.iter().map(|(k, v)| (k.clone(), to_av(v))).collect()),
         Attr::SS(s) => AttributeValue::Ss(s.iter().cloned().collect()),
+        Attr::Bool(b) => AttributeValue::Bool(*b),
     }
 }
 
@@ -43,6 +44,7 @@ fn from_av(a: &AttributeValue) -> Option<Attr> {
                 .collect(),
         ),
         AttributeValue::Ss(s) => Attr::SS(s.iter().cloned().collect()),
+        AttributeValue::Bool(b) => Attr::Bool(*b),
         _ => return None,
     })
 }
@@ -195,6 +197,39 @@ impl Catalog for DynamoCatalog {
             .await
             .map(|_| ())
             .map_err(text)
+    }
+
+    async fn set_if(
+        &self,
+        pk: &str,
+        sk: &str,
+        sets: Vec<(String, Attr)>,
+        when: (String, Attr),
+    ) -> Result<bool, String> {
+        let mut req = self
+            .client
+            .update_item()
+            .table_name(&self.index)
+            .set_key(Some(key(pk, sk)))
+            .condition_expression("#w = :w")
+            .expression_attribute_names("#w", &when.0)
+            .expression_attribute_values(":w", to_av(&when.1));
+        let mut parts = Vec::new();
+        for (i, (name, v)) in sets.iter().enumerate() {
+            parts.push(format!("#s{i} = :s{i}"));
+            req = req
+                .expression_attribute_names(format!("#s{i}"), name)
+                .expression_attribute_values(format!(":s{i}"), to_av(v));
+        }
+        match req
+            .update_expression(format!("SET {}", parts.join(", ")))
+            .send()
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(e) if failed_condition(&e) => Ok(false),
+            Err(e) => Err(text(e)),
+        }
     }
 
     async fn delete(&self, pk: &str, sk: &str, owner: Option<&str>) -> Result<(), String> {

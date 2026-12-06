@@ -63,6 +63,7 @@ RAW = {
     "_incoming/tenant=acme/logs/dt=2026-09-26/hour=21/g1.json.gz": raw(doc_logs("web", 3, H + 3600 * 10**9 + 1)),
     "_incoming/tenant=acme/traces/dt=2026-09-26/hour=20/t1.json.gz": raw(doc_spans(30, H)),
 }
+LATE = "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/late.json.gz"
 FAST = "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f3.json.gz"
 
 
@@ -109,8 +110,32 @@ def main():
     for payload in invoked:
         handler.worker(payload, ctx)
     after = dump(s3, ddb)
+    # The day sealer: one hour sealed on request, then two scheduled runs (the days are long closed:
+    # the first seals them, the second deletes their digests, kept 3 days).
+    sctx = type("Ctx", (), {"aws_request_id": "req-2", "get_remaining_time_in_millis": lambda self: 900_000})()
+    seal_hour = handler.sealer({"only": {"tenant": TENANT, "signal": "logs", "dt": "2026-09-26", "hour": "20"}}, sctx)
+    after_hour = dump(s3, ddb)
+    seal1 = handler.sealer({}, sctx)
+    after_seal1 = dump(s3, ddb)
+    seal2 = handler.sealer({}, sctx)
+    after_seal2 = dump(s3, ddb)
+    # A late raw file for the same hour, after the day's digests are gone: compacted, then the day is
+    # left on per-file filters, and a forced seal of the hour replaces its filter (a new version).
+    s3.put_object(Bucket="obs-data", Key=LATE, Body=raw(doc_logs("web", 6, H + 120, trace_ids=True, seed=2)))
+    late = []
+    handler._invoke_worker = lambda payload: late.append(payload)
+    handler.dispatcher({}, ctx)
+    for payload in late:
+        handler.worker(payload, ctx)
+    seal3 = handler.sealer({}, sctx)
+    seal4 = handler.sealer({"only": {"tenant": TENANT, "signal": "logs", "dt": "2026-09-26", "hour": "20"}}, sctx)
+    after_late = dump(s3, ddb)
     with open(os.path.join(HERE, "state.json"), "w") as f:
-        json.dump({"before": before, "after": after, "dispatched": result, "invoked": invoked}, f, indent=1, sort_keys=True)
+        json.dump({"before": before, "after": after, "dispatched": result, "invoked": invoked,
+                   "seal_hour": seal_hour, "after_hour": after_hour, "seal1": seal1, "after_seal1": after_seal1,
+                   "seal2": seal2, "after_seal2": after_seal2, "late_invoked": late, "late_raw": base64.b64encode(raw(doc_logs("web", 6, H + 120, trace_ids=True, seed=2))).decode(), "seal3": seal3, "seal4": seal4,
+                   "after_late": after_late}, f, indent=1, sort_keys=True)
+    print("sealer", seal_hour, seal1, seal2, seal3, seal4)
     print("planned", len(result["planned"]), "workers", len(invoked), "objects", len(before["objects"]), "->", len(after["objects"]),
           "index items", len(before["tables"]["obs-index"]), "->", len(after["tables"]["obs-index"]))
 

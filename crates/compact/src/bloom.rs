@@ -224,3 +224,96 @@ mod tests {
         assert_eq!((b.m, b.k, b.n, b.bits.len()), (64, 44, 0, 8));
     }
 }
+
+/// Hashes per ID in a day or hour filter.
+pub const DAY_K: u64 = 7;
+/// Groups (files) of a day or hour filter.
+pub const GROUPS: u8 = 16;
+const BITS_PER_ID: f64 = 9.6;
+const MARGIN: f64 = 1.25;
+const IDS_PER_SUBSHARD: f64 = 50_000.0;
+const MAX_SUBSHARDS: u64 = 256;
+
+/// (sub-shards, bits per sub-shard) for a group of `n` IDs (`dayfilter.geometry`).
+#[must_use]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "as Python"
+)]
+pub fn geometry(n: u64) -> (u64, u64) {
+    let mut subshards = 1u64;
+    while subshards < MAX_SUBSHARDS && n as f64 / subshards as f64 > IDS_PER_SUBSHARD {
+        subshards *= 2;
+    }
+    let m = ((n as f64 / subshards as f64 * MARGIN * BITS_PER_ID / 64.0).ceil() * 64.0).max(64.0) as u64;
+    (subshards, m)
+}
+
+/// One group's filter from its 12-byte digests (repeats allowed) -> (sub-shards, m, distinct IDs, bits):
+/// the sub-shards' bit arrays back to back, `m / 8` bytes each (`dayfilter.build_group`).
+#[must_use]
+pub fn build_group(digests: &[u8]) -> (u64, u64, u64, Vec<u8>) {
+    let mut ds: Vec<&[u8]> = digests.chunks_exact(DIGEST_BYTES).collect();
+    ds.sort_unstable();
+    ds.dedup();
+    let n = ds.len() as u64;
+    let (subshards, m) = geometry(n);
+    let mut bits = vec![0u8; usize::try_from(subshards * m / 8).unwrap_or(0)];
+    for d in ds {
+        let h1 = u64::from(u32::from_le_bytes([d[0], d[1], d[2], d[3]]));
+        let h2 = u64::from(u32::from_le_bytes([d[4], d[5], d[6], d[7]]) | 1);
+        let sub = u64::from(u16::from_le_bytes([d[9], d[10]])) & (subshards - 1);
+        for i in 0..DAY_K {
+            let p = usize::try_from(sub * m + (h1 + i * h2) % m).unwrap_or(0);
+            bits[p >> 3] |= 1 << (p & 7);
+        }
+    }
+    (subshards, m, n, bits)
+}
+
+#[cfg(test)]
+mod day_tests {
+    use super::*;
+
+    /// The same filters as `dayfilter.build_group` for 0, 1, 50,001 and 900,000 IDs (one repeated).
+    #[test]
+    fn same_day_filters_as_python() {
+        let want = [
+            (
+                0,
+                1,
+                64,
+                "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+            ),
+            (
+                1,
+                1,
+                64,
+                "0c00560d15cc4248bc26d9d00ee07f03437e6bbbc659bc06315245383b7cdc4d",
+            ),
+            (
+                50_001,
+                2,
+                300_032,
+                "df0f494905ca740ae615e79b35318409caa43fa5f27c2c22a78519cb1fa5b155",
+            ),
+            (
+                900_000,
+                32,
+                337_536,
+                "ab31690ff94b08e2342bcb41ee1d0613f4dbf9d701149c55c7b96ad99dc8fd87",
+            ),
+        ];
+        for (n, s, m, sha) in want {
+            let mut d: Vec<u8> = (0..n).flat_map(|i| digest(&format!("id{i}"))).collect();
+            if n > 0 {
+                d.extend(digest("id0"));
+            }
+            let (gs, gm, gn, bits) = build_group(&d);
+            assert_eq!((gs, gm, gn), (s, m, n as u64), "{n} IDs");
+            assert_eq!(crate::pb_hex(&sha2::Sha256::digest(&bits)), sha, "{n} IDs");
+        }
+    }
+}

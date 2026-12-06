@@ -690,3 +690,53 @@ fn retire_raw_entries<'a>(
         Ok(())
     })
 }
+
+// ------------------------------------------------------------------ shared with the sealer
+
+/// Common prefixes under `prefix` (each ending in `/`), sorted.
+pub async fn common_prefixes_pub(store: &dyn ObjectStore, prefix: &str) -> Result<Vec<String>, String> {
+    common_prefixes(store, prefix).await
+}
+
+/// (key, size) of every object under `prefix`, sorted by key.
+pub async fn list_pub(store: &dyn ObjectStore, prefix: &str) -> Result<Vec<(String, u64)>, String> {
+    list(store, prefix).await
+}
+
+/// An object's bytes.
+pub async fn get_pub(store: &dyn ObjectStore, key: &str) -> Result<Vec<u8>, String> {
+    Ok(store
+        .get(&Path::from(key))
+        .await
+        .map_err(err)?
+        .bytes()
+        .await
+        .map_err(err)?
+        .to_vec())
+}
+
+/// Puts an object.
+pub async fn put_pub(store: &dyn ObjectStore, key: &str, body: Vec<u8>) -> Result<(), String> {
+    put(store, key, body).await
+}
+
+/// Deletes objects (missing ones are fine).
+pub async fn delete_keys_pub(store: &dyn ObjectStore, keys: &[String]) -> Result<(), String> {
+    delete_keys(store, keys).await
+}
+
+/// Takes a lease -> false when someone holds it.
+pub async fn acquire_lease_pub(
+    cat: &dyn Catalog,
+    pk: &str,
+    owner: &str,
+    now: i64,
+    seconds: i64,
+) -> Result<bool, String> {
+    acquire_lease(cat, pk, owner, now, seconds).await
+}
+
+/// Gives a lease back.
+pub async fn release_lease_pub(cat: &dyn Catalog, pk: &str, owner: &str) {
+    release_lease(cat, pk, owner).await;
+}
