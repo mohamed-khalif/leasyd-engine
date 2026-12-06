@@ -99,6 +99,13 @@ gave the same files and counts. Warm, inside the function: 7 days of files 8 ms 
 over 7 days 72 ms (205), one hour 8 ms (67). Queries through `obs-query` checked after the switch.
 Rollback: `infra/deploy-phase3.sh` without `ENGINE=rust`.
 
+The fast lane and the day sealer run Rust since 2026-12-06 18:57 (`infra/deploy-phase2.sh` with
+`ENGINE=rust RUST_FUNCTIONS="obs-recent-indexer obs-day-sealer"`). Checked in production: new raw files
+indexed and queried (median 96 ms, 35 MB; Python 256 ms, 236 MB); the Python compaction of the next
+hour retired the Rust fast lane's entries and copies (only its Parquet left, the same rows); the Rust
+sealer sealed that hour, and its filters found all 480 trace IDs of the hour and ruled out one that
+isn't there (26 MB; Python 149 MB).
+
 The lookup (step 4) reads the catalog and filters as the tenant (the tenant reader role), as
 `lookup.py`. Times are read as Python's `datetime.fromisoformat` (3.11), except ordinal and week dates
 (`2026-W39-6`), which it refuses. Building its golden run found a bug in the sealer, fixed in both
