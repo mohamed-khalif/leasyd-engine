@@ -5,6 +5,8 @@
 //! the tenant as a session tag (as the current engine does), so IAM refuses any object outside that
 //! tenant's prefix even if a bug asked for one.
 
+pub mod tenants;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
