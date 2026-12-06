@@ -388,6 +388,11 @@ fn finish(a: &Agg, acc: Acc) -> Value {
             }
         }
         Acc::Last(v) => v.map_or(Value::Null, |(x, _)| x),
+        Acc::Hist(h) if a.func == "hist" => Value::Object(
+            h.into_iter()
+                .map(|(b, n)| (b.to_string(), Value::from(n)))
+                .collect(),
+        ),
         Acc::Hist(h) => {
             let p = a.func[1..].parse::<f64>().unwrap_or(50.0) / 100.0;
             percentile(&h, p).map_or(Value::Null, Value::from)

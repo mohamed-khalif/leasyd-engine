@@ -1,0 +1,962 @@
+[
+ {
+  "name": "logs_rate_range",
+  "promql": "sum by (service_name) (rate(leasyd.logs[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "logs_rate_instant",
+  "promql": "sum by (service_name) (rate(leasyd.logs[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "logs_errors_range",
+  "promql": "sum(rate(leasyd.logs{severity_range=\"ERROR_FATAL\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "logs_errors_instant",
+  "promql": "sum(rate(leasyd.logs{severity_range=\"ERROR_FATAL\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "spans_rate_by_kind_range",
+  "promql": "sum by (span_kind) (rate(leasyd.spans[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "spans_rate_by_kind_instant",
+  "promql": "sum by (span_kind) (rate(leasyd.spans[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "spans_errors_range",
+  "promql": "sum by (service_name) (rate(leasyd.spans{status_code=\"ERROR\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "spans_errors_instant",
+  "promql": "sum by (service_name) (rate(leasyd.spans{status_code=\"ERROR\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "span_p95_range",
+  "promql": "histogram_quantile(0.95, sum by (service_name) (rate(leasyd.span.duration[5m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "span_p95_instant",
+  "promql": "histogram_quantile(0.95, sum by (service_name) (rate(leasyd.span.duration[5m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "span_p50_all_range",
+  "promql": "histogram_quantile(0.5, rate(leasyd.span.duration[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "span_p50_all_instant",
+  "promql": "histogram_quantile(0.5, rate(leasyd.span.duration[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "metric_histogram_p95_range",
+  "promql": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_bucket[5m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "metric_histogram_p95_instant",
+  "promql": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_bucket[5m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "counter_rate_range",
+  "promql": "sum by (service_name) (rate(http_server_request_duration_count[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "counter_rate_instant",
+  "promql": "sum by (service_name) (rate(http_server_request_duration_count[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "counter_increase_range",
+  "promql": "sum(increase({\"http.server.request.duration_count\"}[10m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "counter_increase_instant",
+  "promql": "sum(increase({\"http.server.request.duration_count\"}[10m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "gauge_instant_range",
+  "promql": "k8s_node_cpu_usage",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "gauge_instant_instant",
+  "promql": "k8s_node_cpu_usage",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "gauge_avg_range",
+  "promql": "avg by (\"k8s.node.name\") (avg_over_time({\"k8s.node.cpu.usage\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "gauge_avg_instant",
+  "promql": "avg by (\"k8s.node.name\") (avg_over_time({\"k8s.node.cpu.usage\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "topk_range",
+  "promql": "topk(3, sum by (service_name) (rate(leasyd.spans[5m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "topk_instant",
+  "promql": "topk(3, sum by (service_name) (rate(leasyd.spans[5m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "ratio_range",
+  "promql": "sum(rate(leasyd.spans{status_code=\"ERROR\"}[5m])) / sum(rate(leasyd.spans[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "ratio_instant",
+  "promql": "sum(rate(leasyd.spans{status_code=\"ERROR\"}[5m])) / sum(rate(leasyd.spans[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "comparison_bool_range",
+  "promql": "sum by (service_name) (rate(leasyd.logs[5m])) > bool 1",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "comparison_bool_instant",
+  "promql": "sum by (service_name) (rate(leasyd.logs[5m])) > bool 1",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "offset_range",
+  "promql": "sum(rate(leasyd.spans[5m] offset 10m))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "offset_instant",
+  "promql": "sum(rate(leasyd.spans[5m] offset 10m))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "math_range",
+  "promql": "round(sum(rate(leasyd.spans[5m])) * 60, 0.5)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "math_instant",
+  "promql": "round(sum(rate(leasyd.spans[5m])) * 60, 0.5)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "set_and_range",
+  "promql": "sum by (service_name) (rate(leasyd.spans[5m])) and on (service_name) sum by (service_name) (rate(leasyd.logs[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "set_and_instant",
+  "promql": "sum by (service_name) (rate(leasyd.spans[5m])) and on (service_name) sum by (service_name) (rate(leasyd.logs[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "scalar_time_range",
+  "promql": "time() - time()",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "scalar_time_instant",
+  "promql": "time() - time()",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "count_series_range",
+  "promql": "count(count by (\"k8s.pod.name\") (count_over_time({\"k8s.pod.phase\"}[5m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "count_series_instant",
+  "promql": "count(count by (\"k8s.pod.name\") (count_over_time({\"k8s.pod.phase\"}[5m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "bad_syntax_range",
+  "promql": "sum(rate(leasyd.spans[5m]",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "bad_syntax_instant",
+  "promql": "sum(rate(leasyd.spans[5m]",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "bad_function_range",
+  "promql": "nope(leasyd.spans)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "bad_function_instant",
+  "promql": "nope(leasyd.spans)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_gpus_0_range",
+  "promql": "count(count by (UUID) (count_over_time({\"DCGM_FI_DEV_GPU_UTIL\", \"k8s.cluster.name\"=~\".*\"}[30m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_gpus_0_instant",
+  "promql": "count(count by (UUID) (count_over_time({\"DCGM_FI_DEV_GPU_UTIL\", \"k8s.cluster.name\"=~\".*\"}[30m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_mem_0_range",
+  "promql": "1048576 * sum by (hostname) (avg_over_time({\"DCGM_FI_DEV_FB_USED\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_mem_0_instant",
+  "promql": "1048576 * sum by (hostname) (avg_over_time({\"DCGM_FI_DEV_FB_USED\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_memnow_0_range",
+  "promql": "sum(last_over_time({\"DCGM_FI_DEV_FB_USED\", \"k8s.cluster.name\"=~\".*\"}[2m])) / (sum(last_over_time({\"DCGM_FI_DEV_FB_USED\", \"k8s.cluster.name\"=~\".*\"}[2m])) + sum(last_over_time({\"DCGM_FI_DEV_FB_FREE\", \"k8s.cluster.name\"=~\".*\"}[2m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_memnow_0_instant",
+  "promql": "sum(last_over_time({\"DCGM_FI_DEV_FB_USED\", \"k8s.cluster.name\"=~\".*\"}[2m])) / (sum(last_over_time({\"DCGM_FI_DEV_FB_USED\", \"k8s.cluster.name\"=~\".*\"}[2m])) + sum(last_over_time({\"DCGM_FI_DEV_FB_FREE\", \"k8s.cluster.name\"=~\".*\"}[2m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_power_0_range",
+  "promql": "sum by (hostname) (avg_over_time({\"DCGM_FI_DEV_POWER_USAGE\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_power_0_instant",
+  "promql": "sum by (hostname) (avg_over_time({\"DCGM_FI_DEV_POWER_USAGE\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_powernow_0_range",
+  "promql": "sum(last_over_time({\"DCGM_FI_DEV_POWER_USAGE\", \"k8s.cluster.name\"=~\".*\"}[2m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_powernow_0_instant",
+  "promql": "sum(last_over_time({\"DCGM_FI_DEV_POWER_USAGE\", \"k8s.cluster.name\"=~\".*\"}[2m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_temp_0_range",
+  "promql": "max by (hostname) (max_over_time({\"DCGM_FI_DEV_GPU_TEMP\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_temp_0_instant",
+  "promql": "max by (hostname) (max_over_time({\"DCGM_FI_DEV_GPU_TEMP\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_tensor_0_range",
+  "promql": "avg by (modelName) (avg_over_time({\"DCGM_FI_PROF_PIPE_TENSOR_ACTIVE\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_tensor_0_instant",
+  "promql": "avg by (modelName) (avg_over_time({\"DCGM_FI_PROF_PIPE_TENSOR_ACTIVE\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_throttle_0_range",
+  "promql": "sum by (hostname) (rate({\"DCGM_FI_DEV_THERMAL_VIOLATION\", \"k8s.cluster.name\"=~\".*\"}[1m])) / 1e9",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_throttle_0_instant",
+  "promql": "sum by (hostname) (rate({\"DCGM_FI_DEV_THERMAL_VIOLATION\", \"k8s.cluster.name\"=~\".*\"}[1m])) / 1e9",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_util_0_range",
+  "promql": "avg by (modelName) (avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_util_0_instant",
+  "promql": "avg by (modelName) (avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_utilnow_0_range",
+  "promql": "avg(avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", \"k8s.cluster.name\"=~\".*\"}[30m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_utilnow_0_instant",
+  "promql": "avg(avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", \"k8s.cluster.name\"=~\".*\"}[30m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_utilns_0_range",
+  "promql": "avg by (namespace) (avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", namespace!=\"\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_utilns_0_instant",
+  "promql": "avg by (namespace) (avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", namespace!=\"\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_xid_0_range",
+  "promql": "max by (hostname, gpu) (max_over_time({\"DCGM_FI_DEV_XID_ERRORS\", \"k8s.cluster.name\"=~\".*\"}[1m])) > 0",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_gpus_xid_0_instant",
+  "promql": "max by (hostname, gpu) (max_over_time({\"DCGM_FI_DEV_XID_ERRORS\", \"k8s.cluster.name\"=~\".*\"}[1m])) > 0",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_cpu_0_range",
+  "promql": "sum by (\"k8s.namespace.name\") (avg_over_time({\"k8s.pod.cpu.usage\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_cpu_0_instant",
+  "promql": "sum by (\"k8s.namespace.name\") (avg_over_time({\"k8s.pod.cpu.usage\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_events_0_range",
+  "promql": "sum by (\"k8s.event.reason\") (increase(leasyd.logs{\"k8s.event.reason\"!=\"\", severity_range=\"WARN\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_events_0_instant",
+  "promql": "sum by (\"k8s.event.reason\") (increase(leasyd.logs{\"k8s.event.reason\"!=\"\", severity_range=\"WARN\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_mem_0_range",
+  "promql": "sum by (\"k8s.namespace.name\") (avg_over_time({\"k8s.pod.memory.working_set\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_mem_0_instant",
+  "promql": "sum by (\"k8s.namespace.name\") (avg_over_time({\"k8s.pod.memory.working_set\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_nodecpu_0_range",
+  "promql": "sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.cpu.usage\", \"k8s.cluster.name\"=~\".*\"}[1m])) / sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.allocatable_cpu\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_nodecpu_0_instant",
+  "promql": "sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.cpu.usage\", \"k8s.cluster.name\"=~\".*\"}[1m])) / sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.allocatable_cpu\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_nodemem_0_range",
+  "promql": "sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.memory.working_set\", \"k8s.cluster.name\"=~\".*\"}[1m])) / sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.allocatable_memory\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_nodemem_0_instant",
+  "promql": "sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.memory.working_set\", \"k8s.cluster.name\"=~\".*\"}[1m])) / sum by (\"k8s.node.name\") (avg_over_time({\"k8s.node.allocatable_memory\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_nodes_0_range",
+  "promql": "count(count by (\"k8s.node.name\") (count_over_time({\"k8s.node.cpu.usage\", \"k8s.cluster.name\"=~\".*\"}[30m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_nodes_0_instant",
+  "promql": "count(count by (\"k8s.node.name\") (count_over_time({\"k8s.node.cpu.usage\", \"k8s.cluster.name\"=~\".*\"}[30m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_pending_0_range",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[2m]) == 1) or vector(0)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_pending_0_instant",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[2m]) == 1) or vector(0)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_phases_0_range",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[1m]) == 2)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_phases_0_instant",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[1m]) == 2)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_phases_1_range",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[1m]) == 1) or vector(0)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_phases_1_instant",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[1m]) == 1) or vector(0)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_phases_2_range",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[1m]) == 4) or vector(0)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_phases_2_instant",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[1m]) == 4) or vector(0)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_restarts_0_range",
+  "promql": "sum by (\"k8s.namespace.name\") (max_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[1m]) - min_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_restarts_0_instant",
+  "promql": "sum by (\"k8s.namespace.name\") (max_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[1m]) - min_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[1m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_restartsnow_0_range",
+  "promql": "sum(max_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[30m]) - min_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[30m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_restartsnow_0_instant",
+  "promql": "sum(max_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[30m]) - min_over_time({\"k8s.container.restarts\", \"k8s.cluster.name\"=~\".*\"}[30m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_running_0_range",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[2m]) == 2)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "dash_builtin_kubernetes_running_0_instant",
+  "promql": "count(last_over_time({\"k8s.pod.phase\", \"k8s.cluster.name\"=~\".*\"}[2m]) == 2)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_0_range",
+  "promql": "sum by (\"k8s.namespace.name\", \"k8s.pod.name\") (max_over_time({\"k8s.container.restarts\"}[15m]) - min_over_time({\"k8s.container.restarts\"}[15m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_0_instant",
+  "promql": "sum by (\"k8s.namespace.name\", \"k8s.pod.name\") (max_over_time({\"k8s.container.restarts\"}[15m]) - min_over_time({\"k8s.container.restarts\"}[15m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_1_range",
+  "promql": "count by (\"k8s.namespace.name\", \"k8s.pod.name\") (last_over_time({\"k8s.pod.phase\"}[5m]) == 1)",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_1_instant",
+  "promql": "count by (\"k8s.namespace.name\", \"k8s.pod.name\") (last_over_time({\"k8s.pod.phase\"}[5m]) == 1)",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_2_range",
+  "promql": "max by (\"k8s.namespace.name\", \"k8s.pod.name\") (last_over_time({\"k8s.pod.memory_limit_utilization\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_2_instant",
+  "promql": "max by (\"k8s.namespace.name\", \"k8s.pod.name\") (last_over_time({\"k8s.pod.memory_limit_utilization\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_3_range",
+  "promql": "min by (\"k8s.node.name\") (last_over_time({\"k8s.node.condition_ready\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_3_instant",
+  "promql": "min by (\"k8s.node.name\") (last_over_time({\"k8s.node.condition_ready\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_4_range",
+  "promql": "sum by (\"k8s.node.name\") (last_over_time({\"k8s.node.memory.working_set\"}[5m])) / sum by (\"k8s.node.name\") (last_over_time({\"k8s.node.allocatable_memory\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_4_instant",
+  "promql": "sum by (\"k8s.node.name\") (last_over_time({\"k8s.node.memory.working_set\"}[5m])) / sum by (\"k8s.node.name\") (last_over_time({\"k8s.node.allocatable_memory\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_5_range",
+  "promql": "sum by (\"k8s.namespace.name\", \"k8s.deployment.name\") (last_over_time({\"k8s.deployment.desired\"}[5m])) - sum by (\"k8s.namespace.name\", \"k8s.deployment.name\") (last_over_time({\"k8s.deployment.available\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_5_instant",
+  "promql": "sum by (\"k8s.namespace.name\", \"k8s.deployment.name\") (last_over_time({\"k8s.deployment.desired\"}[5m])) - sum by (\"k8s.namespace.name\", \"k8s.deployment.name\") (last_over_time({\"k8s.deployment.available\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_6_range",
+  "promql": "max by (hostname, gpu, UUID) (max_over_time({\"DCGM_FI_DEV_XID_ERRORS\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_6_instant",
+  "promql": "max by (hostname, gpu, UUID) (max_over_time({\"DCGM_FI_DEV_XID_ERRORS\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_7_range",
+  "promql": "max by (hostname, gpu, UUID) (max_over_time({\"DCGM_FI_DEV_ECC_DBE_VOL_TOTAL\"}[10m]) - min_over_time({\"DCGM_FI_DEV_ECC_DBE_VOL_TOTAL\"}[10m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_7_instant",
+  "promql": "max by (hostname, gpu, UUID) (max_over_time({\"DCGM_FI_DEV_ECC_DBE_VOL_TOTAL\"}[10m]) - min_over_time({\"DCGM_FI_DEV_ECC_DBE_VOL_TOTAL\"}[10m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_8_range",
+  "promql": "max by (hostname, gpu) (max_over_time({\"DCGM_FI_DEV_GPU_TEMP\"}[5m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_8_instant",
+  "promql": "max by (hostname, gpu) (max_over_time({\"DCGM_FI_DEV_GPU_TEMP\"}[5m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_9_range",
+  "promql": "max by (hostname, gpu) (rate({\"DCGM_FI_DEV_THERMAL_VIOLATION\"}[5m])) / 1e9",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_9_instant",
+  "promql": "max by (hostname, gpu) (rate({\"DCGM_FI_DEV_THERMAL_VIOLATION\"}[5m])) / 1e9",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_10_range",
+  "promql": "avg by (namespace, pod, UUID) (avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", pod!=\"\"}[1h]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_10_instant",
+  "promql": "avg by (namespace, pod, UUID) (avg_over_time({\"DCGM_FI_DEV_GPU_UTIL\", pod!=\"\"}[1h]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_11_range",
+  "promql": "sum by (\"gen_ai.tool.name\") (increase(leasyd.spans{\"gen_ai.operation.name\"=\"execute_tool\", status_code=\"ERROR\"}[10m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_11_instant",
+  "promql": "sum by (\"gen_ai.tool.name\") (increase(leasyd.spans{\"gen_ai.operation.name\"=\"execute_tool\", status_code=\"ERROR\"}[10m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_12_range",
+  "promql": "sum by (\"gen_ai.request.model\") (increase(leasyd.spans{\"gen_ai.operation.name\"=\"chat\", status_code=\"ERROR\"}[10m]))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_12_instant",
+  "promql": "sum by (\"gen_ai.request.model\") (increase(leasyd.spans{\"gen_ai.operation.name\"=\"chat\", status_code=\"ERROR\"}[10m]))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_13_range",
+  "promql": "histogram_quantile(0.95, sum by (\"gen_ai.request.model\") (rate(leasyd.span.duration{\"gen_ai.operation.name\"=\"chat\"}[10m])))",
+  "kind": "range",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ },
+ {
+  "name": "alert_13_instant",
+  "promql": "histogram_quantile(0.95, sum by (\"gen_ai.request.model\") (rate(leasyd.span.duration{\"gen_ai.operation.name\"=\"chat\"}[10m])))",
+  "kind": "instant",
+  "start": 1791982800,
+  "end": 1791984600,
+  "step": 60
+ }
+]

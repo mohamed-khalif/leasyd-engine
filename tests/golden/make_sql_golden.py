@@ -1,4 +1,4 @@
-"""SQL golden cases: 30 minutes of the demo (the shop, its Kubernetes cluster and GPUs, browser
+"""SQL and PromQL golden cases: 30 minutes of the demo (the shop, its Kubernetes cluster and GPUs, browser
 events, CPU profiles) put through the current engine's real fast lane in process (its LocalEngine,
 over in-memory AWS), exported as fixture Parquet per SQL table (tests/fixtures/sql/<table>/), then
 every SQL query Leasyd itself sends (the Kubernetes and GPU pages, the SQL page's examples, the AI
@@ -34,6 +34,8 @@ def corpus(leasyd):
     web = os.path.join(leasyd, "services", "web")
     infra = json.loads(subprocess.run(["node", "scripts/export-infra-queries.mjs", "[]"], cwd=web, check=True,
                                       capture_output=True, text=True).stdout)
+    global PROMQL_CASES
+    PROMQL_CASES = promql_corpus(infra)
     for name, q in infra.items():
         if isinstance(q, dict) and isinstance(q.get("sql"), str):
             out[f"infra_{name}"] = q["sql"]
@@ -97,6 +99,67 @@ HANDWRITTEN = {
 }
 
 
+# PromQL beyond the dashboards and alert templates: the pseudo metrics, histograms, operators.
+PROMQL = {
+    "logs_rate": 'sum by (service_name) (rate(leasyd.logs[5m]))',
+    "logs_errors": 'sum(rate(leasyd.logs{severity_range="ERROR_FATAL"}[5m]))',
+    "spans_rate_by_kind": 'sum by (span_kind) (rate(leasyd.spans[5m]))',
+    "spans_errors": 'sum by (service_name) (rate(leasyd.spans{status_code="ERROR"}[5m]))',
+    "span_p95": 'histogram_quantile(0.95, sum by (service_name) (rate(leasyd.span.duration[5m])))',
+    "span_p50_all": 'histogram_quantile(0.5, rate(leasyd.span.duration[5m]))',
+    "metric_histogram_p95": 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_bucket[5m])))',
+    "counter_rate": 'sum by (service_name) (rate(http_server_request_duration_count[5m]))',
+    "counter_increase": 'sum(increase({"http.server.request.duration_count"}[10m]))',
+    "gauge_instant": 'k8s_node_cpu_usage',
+    "gauge_avg": 'avg by ("k8s.node.name") (avg_over_time({"k8s.node.cpu.usage"}[5m]))',
+    "topk": 'topk(3, sum by (service_name) (rate(leasyd.spans[5m])))',
+    "ratio": 'sum(rate(leasyd.spans{status_code="ERROR"}[5m])) / sum(rate(leasyd.spans[5m]))',
+    "comparison_bool": 'sum by (service_name) (rate(leasyd.logs[5m])) > bool 1',
+    "offset": 'sum(rate(leasyd.spans[5m] offset 10m))',
+    "math": 'round(sum(rate(leasyd.spans[5m])) * 60, 0.5)',
+    "set_and": 'sum by (service_name) (rate(leasyd.spans[5m])) and on (service_name) sum by (service_name) (rate(leasyd.logs[5m]))',
+    "scalar_time": 'time() - time()',
+    "count_series": 'count(count by ("k8s.pod.name") (count_over_time({"k8s.pod.phase"}[5m])))',
+    "bad_syntax": 'sum(rate(leasyd.spans[5m]',
+    "bad_function": 'nope(leasyd.spans)',
+}
+
+
+def promql_corpus(infra):
+    out = dict(PROMQL)
+    def fill(text):
+        text = text.replace("$__rate_interval", "5m").replace("$__range", "30m").replace("$__interval", "1m")
+        return re.sub(r"\$\w+", ".*", text)
+    for name, d in sorted((infra.get("dashboards") or {}).items()):
+        out["dash_" + re.sub(r"[^a-z0-9]+", "_", name.lower())] = fill(d["promql"])
+    for i, a in enumerate(infra.get("alertTemplates") or []):
+        if a.get("promql"):
+            out[f"alert_{i}"] = fill(a["promql"])
+    return out
+
+
+def manifest():
+    """Each fixture file's time span (as the index lookup gives it)."""
+    import duckdb
+    out = {}
+    for table in sorted(os.listdir(FIXTURES)):
+        for name in sorted(os.listdir(os.path.join(FIXTURES, table))):
+            path = os.path.join(FIXTURES, table, name)
+            lo, hi = duckdb.sql(f"SELECT min(ts), max(ts) FROM '{path}'").fetchone()
+            fmt = lambda t: t.strftime("%Y-%m-%dT%H:%M:%S.%fZ") if t else ""   # noqa: E731
+            out.setdefault(table, []).append({"file": name, "min_ts": fmt(lo), "max_ts": fmt(hi)})
+    with open(os.path.join(FIXTURES, "manifest.json"), "w") as f:
+        json.dump(out, f, indent=1, sort_keys=True)
+        f.write("\n")
+
+
+# Queries DataFusion can't plan as written, and their portable forms.
+RUST_SQL = {
+    # ORDER BY a qualified column (ph.phase) shadowed by a select alias of the same name (phase).
+    "infra_gpuStalled": lambda sql: sql.replace("ORDER BY (ph.phase = 1) DESC", "ORDER BY (phase = 1) DESC"),
+}
+
+
 def export(eng):
     """The fast lane's Parquet, per SQL table, from the in-memory S3."""
     import boto3
@@ -121,11 +184,28 @@ def main(leasyd):
     from localengine import LocalEngine, load_minutes
     import cpu_profiles
     import demo
+    import promql
     queries = corpus(leasyd)
     eng = LocalEngine()
     try:
         load_minutes(eng, lambda m: {**demo.documents(m), **cpu_profiles.documents(m)}, range(START, END))
         files = export(eng)
+        manifest()
+        prom_cases, prom_expected = [], []
+        for name, text in PROMQL_CASES.items():
+            for kind in ("range", "instant"):
+                try:
+                    if kind == "range":
+                        out = promql.query_range(eng.tenant, text, START * 60, END * 60, 60, run_query=eng.query_json)
+                    else:
+                        out = promql.query_instant(eng.tenant, text, END * 60, run_query=eng.query_json)
+                    want = {"data": out["data"]}
+                except Exception as e:    # noqa: BLE001  (refused: the Rust engine must refuse it too)
+                    want = {"error": str(e)[:300]}
+                prom_cases.append({"name": f"{name}_{kind}", "promql": text, "kind": kind,
+                                   "start": START * 60, "end": END * 60, "step": 60})
+                prom_expected.append({"name": f"{name}_{kind}", "expected": want})
+                print(f"{name}_{kind}: {len(want['data']['result']) if 'data' in want else 'refused'}")
         start, end = T0.strftime("%Y-%m-%dT%H:%M:%SZ"), T1.strftime("%Y-%m-%dT%H:%M:%SZ")
         cases, expected = [], []
         for name, sql in queries.items():
@@ -134,11 +214,21 @@ def main(leasyd):
                 want = {"columns": out["columns"], "rows": out["rows"], "truncated": bool(out.get("truncated"))}
             except Exception as e:    # noqa: BLE001  (refused: the Rust engine must refuse it too)
                 want = {"error": str(e)[:300]}
-            cases.append({"name": name, "sql": sql, "start": start, "end": end})
+            case = {"name": name, "sql": sql, "start": start, "end": end}
+            if name in RUST_SQL:   # the portable form Leasyd's query changes to (same answer in both engines)
+                case["rust_sql"] = RUST_SQL[name](sql)
+                assert case["rust_sql"] != sql, name
+            cases.append(case)
             expected.append({"name": name, "expected": want})
             print(f"{name}: {len(want['rows']) if 'rows' in want else 'refused'}")
     finally:
         eng.close()
+    with open(os.path.join(HERE, "promql_queries.json"), "w") as f:
+        json.dump(prom_cases, f, indent=1)
+        f.write("\n")
+    with open(os.path.join(HERE, "promql_expected.json"), "w") as f:
+        json.dump(prom_expected, f, indent=1, sort_keys=True)
+        f.write("\n")
     with open(os.path.join(HERE, "sql_queries.json"), "w") as f:
         json.dump(cases, f, indent=1)
         f.write("\n")

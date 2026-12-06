@@ -837,8 +837,8 @@
      12,
      2,
      2,
-     63.50000000000001,
-     0.7128426423704444
+     63.5,
+     0.7128426423704445
     ],
     [
      "2026-10-14T13:10:00.000000Z",
@@ -846,7 +846,7 @@
      12,
      2,
      2,
-     63.837500000000006,
+     63.8375,
      0.7126965212227293
     ],
     [
@@ -873,7 +873,7 @@
      12,
      2,
      2,
-     63.9375,
+     63.93749999999999,
      0.711576389322998
     ]
    ],
@@ -909,7 +909,7 @@
      4.0,
      4.0,
      0.0,
-     90.98750000000001,
+     90.9875,
      8
     ],
     [
@@ -923,7 +923,7 @@
      1.5,
      1.5,
      0.0,
-     79.82222222222224,
+     79.82222222222222,
      3
     ],
     [
@@ -965,7 +965,7 @@
      0.5,
      0.0,
      0.5,
-     1.1333333333333333,
+     1.133333333333333,
      1
     ]
    ],
@@ -3151,7 +3151,7 @@
     [
      "2026-10-14T13:00:00.000000Z",
      "ml-inference",
-     7.307816000000001,
+     7.307816,
      69746778851.2
     ],
     [
@@ -3170,13 +3170,13 @@
      "2026-10-14T13:00:00.000000Z",
      "shop",
      6.51329,
-     9452364013.599998
+     9452364013.6
     ],
     [
      "2026-10-14T13:05:00.000000Z",
      "gpu-operator",
      0.14048,
-     1016259770.4
+     1016259770.4000001
     ],
     [
      "2026-10-14T13:05:00.000000Z",
@@ -3193,7 +3193,7 @@
     [
      "2026-10-14T13:05:00.000000Z",
      "ml-inference",
-     7.196121999999999,
+     7.196122,
      72561938739.0
     ],
     [
@@ -3218,7 +3218,7 @@
      "2026-10-14T13:10:00.000000Z",
      "gpu-operator",
      0.15983000000000003,
-     1151115110.8
+     1151115110.8000002
     ],
     [
      "2026-10-14T13:10:00.000000Z",
@@ -3229,8 +3229,8 @@
     [
      "2026-10-14T13:10:00.000000Z",
      "leasyd",
-     0.365832,
-     1172296979.6
+     0.36583200000000005,
+     1172296979.6000001
     ],
     [
      "2026-10-14T13:10:00.000000Z",
@@ -3253,7 +3253,7 @@
     [
      "2026-10-14T13:10:00.000000Z",
      "shop",
-     6.40735,
+     6.407350000000001,
      10193725896.4
     ],
     [
@@ -3265,19 +3265,19 @@
     [
      "2026-10-14T13:15:00.000000Z",
      "kube-system",
-     0.489764,
+     0.4897640000000001,
      563084489.0
     ],
     [
      "2026-10-14T13:15:00.000000Z",
      "leasyd",
      0.31467,
-     1218527978.6000001
+     1218527978.6
     ],
     [
      "2026-10-14T13:15:00.000000Z",
      "ml-inference",
-     7.185714,
+     7.185714000000001,
      71040623926.79999
     ],
     [
@@ -3296,7 +3296,7 @@
      "2026-10-14T13:15:00.000000Z",
      "shop",
      6.407552000000001,
-     10564406839.6
+     10564406839.600002
     ],
     [
      "2026-10-14T13:20:00.000000Z",
@@ -3313,8 +3313,8 @@
     [
      "2026-10-14T13:20:00.000000Z",
      "leasyd",
-     0.31889,
-     1211675358.4
+     0.31888999999999995,
+     1211675358.3999999
     ],
     [
      "2026-10-14T13:20:00.000000Z",
@@ -3350,12 +3350,12 @@
      "2026-10-14T13:25:00.000000Z",
      "kube-system",
      0.505854,
-     530392894.6
+     530392894.59999996
     ],
     [
      "2026-10-14T13:25:00.000000Z",
      "leasyd",
-     0.32533600000000007,
+     0.32533599999999996,
      1248084898.0
     ],
     [
@@ -3417,7 +3417,7 @@
     [
      "2026-10-14T13:00:00.000000Z",
      "ip-10-0-4-21.ec2.internal",
-     5.555529999999999,
+     5.55553,
      58160441458.2
     ],
     [
@@ -3430,7 +3430,7 @@
      "2026-10-14T13:00:00.000000Z",
      "ip-10-0-5-140.ec2.internal",
      33.568073999999996,
-     800894013997.6001
+     800894013997.6
     ],
     [
      "2026-10-14T13:05:00.000000Z",
@@ -3453,7 +3453,7 @@
     [
      "2026-10-14T13:05:00.000000Z",
      "ip-10-0-4-21.ec2.internal",
-     5.4502880000000005,
+     5.450288,
      60469558861.999985
     ],
     [
@@ -3465,14 +3465,14 @@
     [
      "2026-10-14T13:05:00.000000Z",
      "ip-10-0-5-140.ec2.internal",
-     39.231708000000005,
+     39.231708,
      763255585585.0
     ],
     [
      "2026-10-14T13:10:00.000000Z",
      "ip-10-0-1-37.ec2.internal",
      1.2118539999999998,
-     2372882536.2000003
+     2372882536.2
     ],
     [
      "2026-10-14T13:10:00.000000Z",
@@ -3496,19 +3496,19 @@
      "2026-10-14T13:10:00.000000Z",
      "ip-10-0-4-58.ec2.internal",
      3.80021,
-     40318586561.8
+     40318586561.799995
     ],
     [
      "2026-10-14T13:10:00.000000Z",
      "ip-10-0-5-140.ec2.internal",
      36.615038,
-     779041827074.8
+     779041827074.7999
     ],
     [
      "2026-10-14T13:15:00.000000Z",
      "ip-10-0-1-37.ec2.internal",
      1.2502440000000001,
-     2468291554.6000004
+     2468291554.6
     ],
     [
      "2026-10-14T13:15:00.000000Z",
@@ -3525,7 +3525,7 @@
     [
      "2026-10-14T13:15:00.000000Z",
      "ip-10-0-4-21.ec2.internal",
-     5.756962000000001,
+     5.756962,
      58590672317.0
     ],
     [
@@ -3537,13 +3537,13 @@
     [
      "2026-10-14T13:15:00.000000Z",
      "ip-10-0-5-140.ec2.internal",
-     33.95296599999999,
-     811706497578.7999
+     33.952965999999996,
+     811706497578.8
     ],
     [
      "2026-10-14T13:20:00.000000Z",
      "ip-10-0-1-37.ec2.internal",
-     1.2215,
+     1.2214999999999998,
      2054539917.6
     ],
     [
@@ -3555,7 +3555,7 @@
     [
      "2026-10-14T13:20:00.000000Z",
      "ip-10-0-3-9.ec2.internal",
-     1.279842,
+     1.2798419999999997,
      1781116331.1999998
     ],
     [
@@ -3567,8 +3567,8 @@
     [
      "2026-10-14T13:20:00.000000Z",
      "ip-10-0-4-58.ec2.internal",
-     3.4181379999999995,
-     38802946074.799995
+     3.418138,
+     38802946074.8
     ],
     [
      "2026-10-14T13:20:00.000000Z",
@@ -3586,13 +3586,13 @@
      "2026-10-14T13:25:00.000000Z",
      "ip-10-0-2-114.ec2.internal",
      4.628054,
-     6423368031.999999
+     6423368032.0
     ],
     [
      "2026-10-14T13:25:00.000000Z",
      "ip-10-0-3-9.ec2.internal",
      1.209986,
-     2017063763.1999998
+     2017063763.2
     ],
     [
      "2026-10-14T13:25:00.000000Z",
@@ -3972,12 +3972,6 @@
     ],
     [
      "checkout",
-     "payment",
-     343,
-     8
-    ],
-    [
-     "checkout",
      "currency",
      343,
      0
@@ -3990,7 +3984,13 @@
     ],
     [
      "checkout",
-     "fraud-detection",
+     "payment",
+     343,
+     8
+    ],
+    [
+     "checkout",
+     "email",
      335,
      0
     ],
@@ -4002,7 +4002,7 @@
     ],
     [
      "checkout",
-     "email",
+     "fraud-detection",
      335,
      0
     ]
@@ -4355,18 +4355,23 @@
      16
     ],
     [
-     "payment",
-     "Charge failed: payment declined: card expired",
-     4
-    ],
-    [
      "checkout",
      "PlaceOrder failed: payment declined: card expired",
      4
     ],
     [
      "payment",
+     "Charge failed: payment declined: card expired",
+     4
+    ],
+    [
+     "payment",
      "Charge failed: payment declined: insufficient funds",
+     2
+    ],
+    [
+     "checkout",
+     "PlaceOrder failed: payment declined: insufficient funds",
      2
     ],
     [
@@ -4377,11 +4382,6 @@
     [
      "payment",
      "Charge failed: payment declined: suspected fraud",
-     2
-    ],
-    [
-     "checkout",
-     "PlaceOrder failed: payment declined: insufficient funds",
      2
     ]
    ],
@@ -4558,6 +4558,11 @@
    ],
    "rows": [
     [
+     "k8s.container.ready",
+     1,
+     1710
+    ],
+    [
      "k8s.pod.phase",
      1,
      1710
@@ -4568,22 +4573,17 @@
      1710
     ],
     [
-     "k8s.container.restarts",
-     1,
-     1710
-    ],
-    [
-     "k8s.container.ready",
-     1,
-     1710
-    ],
-    [
      "k8s.container.cpu_request",
      1,
      1710
     ],
     [
-     "k8s.pod.cpu.usage",
+     "k8s.container.restarts",
+     1,
+     1710
+    ],
+    [
+     "k8s.pod.memory.working_set",
      1,
      1680
     ],
@@ -4593,22 +4593,22 @@
      1680
     ],
     [
-     "k8s.pod.memory.working_set",
-     1,
-     1680
-    ],
-    [
      "k8s.pod.cpu_request_utilization",
      1,
      1680
     ],
     [
-     "k8s.pod.memory_limit_utilization",
+     "k8s.pod.cpu.usage",
+     1,
+     1680
+    ],
+    [
+     "k8s.container.memory_limit",
      1,
      1170
     ],
     [
-     "k8s.container.memory_limit",
+     "k8s.pod.memory_limit_utilization",
      1,
      1170
     ],
@@ -4618,12 +4618,12 @@
      1167
     ],
     [
-     "k8s.pod.cpu_limit_utilization",
+     "k8s.container.cpu_limit",
      1,
      900
     ],
     [
-     "k8s.container.cpu_limit",
+     "k8s.pod.cpu_limit_utilization",
      1,
      900
     ],
@@ -4638,57 +4638,7 @@
      720
     ],
     [
-     "DCGM_FI_DEV_PCIE_REPLAY_COUNTER",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_XID_ERRORS",
-     16,
-     480
-    ],
-    [
-     "k8s.deployment.desired",
-     1,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_FB_USED",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_ROW_REMAP_FAILURE",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_POWER_USAGE",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_ECC_SBE_VOL_TOTAL",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_GPU_TEMP",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_GPU_UTIL",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_UNCORRECTABLE_REMAPPED_ROWS",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_PROF_DRAM_ACTIVE",
+     "DCGM_FI_DEV_THERMAL_VIOLATION",
      16,
      480
     ],
@@ -4698,7 +4648,92 @@
      480
     ],
     [
+     "DCGM_FI_PROF_DRAM_ACTIVE",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_UNCORRECTABLE_REMAPPED_ROWS",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_GPU_UTIL",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_GPU_TEMP",
+     16,
+     480
+    ],
+    [
+     "k8s.deployment.available",
+     1,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_PCIE_REPLAY_COUNTER",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_POWER_USAGE",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_ROW_REMAP_FAILURE",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_ECC_SBE_VOL_TOTAL",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_ECC_DBE_VOL_TOTAL",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_SM_CLOCK",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_PROF_GR_ENGINE_ACTIVE",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_MEM_CLOCK",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_XID_ERRORS",
+     16,
+     480
+    ],
+    [
      "DCGM_FI_PROF_SM_ACTIVE",
+     16,
+     480
+    ],
+    [
+     "k8s.deployment.desired",
+     1,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_FB_FREE",
+     16,
+     480
+    ],
+    [
+     "DCGM_FI_DEV_FB_USED",
      16,
      480
     ],
@@ -4713,47 +4748,12 @@
      480
     ],
     [
-     "DCGM_FI_DEV_FB_FREE",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_THERMAL_VIOLATION",
-     16,
-     480
-    ],
-    [
-     "k8s.deployment.available",
-     1,
-     480
-    ],
-    [
-     "DCGM_FI_PROF_GR_ENGINE_ACTIVE",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_ECC_DBE_VOL_TOTAL",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_MEM_CLOCK",
-     16,
-     480
-    ],
-    [
-     "DCGM_FI_DEV_SM_CLOCK",
-     16,
-     480
-    ],
-    [
      "db.client.connections.usage",
      4,
      240
     ],
     [
-     "k8s.node.cpu.usage",
+     "k8s.node.condition_memory_pressure",
      1,
      180
     ],
@@ -4763,22 +4763,12 @@
      180
     ],
     [
-     "k8s.node.condition_memory_pressure",
-     1,
-     180
-    ],
-    [
-     "k8s.node.memory.available",
-     1,
-     180
-    ],
-    [
      "k8s.node.allocatable_memory",
      1,
      180
     ],
     [
-     "k8s.node.condition_ready",
+     "k8s.node.cpu.usage",
      1,
      180
     ],
@@ -4788,7 +4778,17 @@
      180
     ],
     [
-     "k8s.node.memory.working_set",
+     "k8s.node.filesystem.capacity",
+     1,
+     180
+    ],
+    [
+     "k8s.node.condition_ready",
+     1,
+     180
+    ],
+    [
+     "k8s.node.memory.available",
      1,
      180
     ],
@@ -4798,7 +4798,7 @@
      180
     ],
     [
-     "k8s.node.filesystem.capacity",
+     "k8s.node.memory.working_set",
      1,
      180
     ],
@@ -4808,22 +4808,12 @@
      150
     ],
     [
-     "k8s.daemonset.ready_nodes",
-     1,
-     120
-    ],
-    [
      "app.orders.placed",
      2,
      120
     ],
     [
-     "traces_service_graph_request_failed_total",
-     4,
-     120
-    ],
-    [
-     "kafka.consumer.lag",
+     "k8s.daemonset.ready_nodes",
      1,
      120
     ],
@@ -4833,19 +4823,19 @@
      120
     ],
     [
+     "kafka.consumer.lag",
+     1,
+     120
+    ],
+    [
+     "traces_service_graph_request_failed_total",
+     4,
+     120
+    ],
+    [
      "traces_service_graph_request_server",
      3,
      90
-    ],
-    [
-     "k8s.statefulset.ready_pods",
-     1,
-     60
-    ],
-    [
-     "app.payments.declined",
-     1,
-     60
     ],
     [
      "k8s.job.failed_pods",
@@ -4853,12 +4843,7 @@
      60
     ],
     [
-     "k8s.job.successful_pods",
-     1,
-     60
-    ],
-    [
-     "k8s.statefulset.desired_pods",
+     "k8s.job.active_pods",
      1,
      60
     ],
@@ -4868,7 +4853,22 @@
      60
     ],
     [
-     "k8s.job.active_pods",
+     "app.payments.declined",
+     1,
+     60
+    ],
+    [
+     "k8s.statefulset.ready_pods",
+     1,
+     60
+    ],
+    [
+     "k8s.statefulset.desired_pods",
+     1,
+     60
+    ],
+    [
+     "k8s.job.successful_pods",
      1,
      60
     ]
@@ -4937,13 +4937,6 @@
      "rust"
     ],
     [
-     "checkout",
-     343,
-     8,
-     52764275200,
-     "go"
-    ],
-    [
      "payment",
      343,
      8,
@@ -4951,11 +4944,11 @@
      "nodejs"
     ],
     [
-     "email",
-     335,
-     0,
-     7119229440,
-     "ruby"
+     "checkout",
+     343,
+     8,
+     52764275200,
+     "go"
     ],
     [
      "fraud-detection",
@@ -4963,6 +4956,13 @@
      0,
      5183702528,
      "java"
+    ],
+    [
+     "email",
+     335,
+     0,
+     7119229440,
+     "ruby"
     ],
     [
      "accounting",
@@ -5211,12 +5211,6 @@
     ],
     [
      "checkout",
-     "currency",
-     343,
-     0
-    ],
-    [
-     "checkout",
      "payment",
      343,
      8
@@ -5229,13 +5223,19 @@
     ],
     [
      "checkout",
-     "fraud-detection",
-     335,
+     "currency",
+     343,
      0
     ],
     [
      "checkout",
      "email",
+     335,
+     0
+    ],
+    [
+     "checkout",
+     "fraud-detection",
      335,
      0
     ],

@@ -468,7 +468,8 @@ fn add_aggs(q: &Query, aggs: &[Agg], gcols: &[String], p: &mut Parts) -> Result<
             p.increases.push((i, x));
             continue;
         }
-        let pct = is_percentile(f);
+        // hist: the percentile histogram itself ({bucket: count}), for PromQL to merge over windows.
+        let pct = is_percentile(f).or_else(|| (f == "hist").then_some(50.0));
         if !(matches!(f, "sum" | "min" | "max" | "avg" | "last") || pct.is_some()) {
             return Err(bad(format!(
                 "unknown aggregate {f:?}; one of count, sum, min, max, avg, last, increase, buckets or a percentile pNN"
