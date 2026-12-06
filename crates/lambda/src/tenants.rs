@@ -156,7 +156,7 @@ impl Table for DynamoTenants {
             }
         }
         let current = held.unwrap_or_default();
-        let expired: Vec<&String> = leases
+        let expired: Vec<&String> = current
             .iter()
             .filter(|(_, v)| num(Some(v)).unwrap_or(0) <= now)
             .map(|(k, _)| k)
