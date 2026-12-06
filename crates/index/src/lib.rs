@@ -268,11 +268,13 @@ pub struct PruneStats {
 
 /// Applies indexes to a lookup's files: files that can't match are dropped; files that partly can are
 /// narrowed to the row groups that may (`FileRef::row_groups`). `indexes` is in `files`' order (None:
-/// no index for that file, so it's read whole).
+/// no index for that file, so it's read whole). If every file is left out, the first is kept with no
+/// row groups, so the answer still has its shape (a count over no rows is one row saying 0).
 #[must_use]
 pub fn prune(q: &Query, files: Vec<FileRef>, indexes: &[Option<FileIndex>]) -> (Vec<FileRef>, PruneStats) {
     let mut stats = PruneStats::default();
     let mut out = Vec::with_capacity(files.len());
+    let mut first_dropped: Option<(FileRef, usize)> = None;
     for (mut f, index) in files.into_iter().zip(indexes) {
         let Some(index) = index.as_ref().filter(|i| i.signal == q.signal) else {
             out.push(f);
@@ -282,6 +284,9 @@ pub fn prune(q: &Query, files: Vec<FileRef>, indexes: &[Option<FileIndex>]) -> (
         let keep = index.matching(q);
         if keep.is_empty() {
             stats.files_skipped += 1;
+            if first_dropped.is_none() {
+                first_dropped = Some((f, index.row_groups.len()));
+            }
             continue;
         }
         if keep.len() < index.row_groups.len() {
@@ -289,6 +294,13 @@ pub fn prune(q: &Query, files: Vec<FileRef>, indexes: &[Option<FileIndex>]) -> (
             f.row_groups = Some(keep);
             f.row_group_count = Some(index.row_groups.len());
         }
+        out.push(f);
+    }
+    if out.is_empty()
+        && let Some((mut f, count)) = first_dropped
+    {
+        f.row_groups = Some(Vec::new());
+        f.row_group_count = Some(count);
         out.push(f);
     }
     (out, stats)

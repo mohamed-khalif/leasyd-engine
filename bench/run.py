@@ -91,7 +91,7 @@ def gb_seconds(start_ms, end_ms):
     out = {}
     for engine, groups in LOGS.items():
         qid = logs.start_query(logGroupNames=groups, startTime=start_ms // 1000, endTime=end_ms // 1000 + 60,
-                               queryString='filter @type = "REPORT" | stats sum(@billedDuration * @memorySize / 1024 / 1000) as gbs, count(*) as n')["queryId"]
+                               queryString='filter @type = "REPORT" | stats sum(@billedDuration / 1000 * @memorySize / 1073741824) as gbs, count(*) as n')["queryId"]
         while (r := logs.get_query_results(queryId=qid))["status"] in ("Running", "Scheduled"):
             time.sleep(1)
         row = {c["field"]: c["value"] for c in (r["results"] or [[]])[0]}

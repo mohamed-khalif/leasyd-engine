@@ -146,6 +146,7 @@ async fn pruned_answers_equal_full_answers() {
         for shape in [
             json!({"group_by":["service","severity_text"]}),
             json!({"search":{"limit":5000}}),
+            json!({}),
         ] {
             let mut e = extra.clone();
             e.as_object_mut()
@@ -155,6 +156,14 @@ async fn pruned_answers_equal_full_answers() {
             let (kept, stats) = prune(&q, vec![file.clone()], &[Some(index.clone())]);
             skipped_groups += stats.row_groups_skipped;
             skipped_files += stats.files_skipped;
+            if stats.files_skipped > 0 {
+                assert_eq!(
+                    kept.len(),
+                    1,
+                    "one file kept, reading nothing, for the answer's shape"
+                );
+                assert_eq!(kept[0].row_groups.as_deref(), Some(&[][..]));
+            }
             assert_eq!(rows(&q, kept).await, rows(&q, vec![file.clone()]).await, "{e}");
         }
     }
