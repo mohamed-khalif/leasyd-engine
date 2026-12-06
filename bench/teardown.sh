@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Removes everything the benchmark made, then checks nothing is left:
-# the stack, the expiry role it keeps, and the data bucket's _engine/ prefix.
+# Removes everything the benchmark made, then checks nothing is left: the stack and the expiry role
+# it keeps. The data bucket's _engine/ prefix is left alone: since the switch, the production engine
+# keeps its indexes, cache and results there (the bucket's lifecycle rules expire them).
 #   bench/teardown.sh
 set -euo pipefail
 REGION="${AWS_REGION:-us-east-1}"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
-DATA_BUCKET="${DATA_BUCKET:-obs-data-$ACCOUNT-$REGION}"
 ROLE="obs-engine-bench-expiry-$REGION"
 
 if aws cloudformation describe-stacks --region "$REGION" --stack-name obs-engine-bench >/dev/null 2>&1; then
@@ -21,7 +21,6 @@ if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   done
   aws iam delete-role --role-name "$ROLE"
 fi
-aws s3 rm "s3://$DATA_BUCKET/_engine/" --recursive --region "$REGION" --only-show-errors
 # Log groups a late invocation re-created after the stack deleted them.
 for g in $(aws logs describe-log-groups --region "$REGION" --log-group-name-prefix /aws/lambda/obs-engine- --query 'logGroups[].logGroupName' --output text); do
   aws logs delete-log-group --region "$REGION" --log-group-name "$g"
@@ -41,6 +40,4 @@ for r in obs-engine-bench-expiry obs-engine-bench-warm; do
 done
 [ -n "$(aws logs describe-log-groups --region "$REGION" --log-group-name-prefix /aws/lambda/obs-engine- --query 'logGroups[].logGroupName' --output text)" ] \
   && { echo "  log groups left"; left=1; }
-n="$(aws s3api list-objects-v2 --bucket "$DATA_BUCKET" --prefix _engine/ --max-items 1 --query 'length(Contents || `[]`)' --output text --region "$REGION")"
-[ "$n" != "0" ] && { echo "  objects left under _engine/"; left=1; }
 [ "$left" = 0 ] && echo "  nothing left." || exit 1
