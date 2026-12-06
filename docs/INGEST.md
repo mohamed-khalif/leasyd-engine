@@ -33,7 +33,14 @@ client -> obs-ingest (Rust) --PUT, then 200--> S3 Express: wal/<tenant>/<signal>
 1. Ingest + merger. Golden test: the Python ingest's records for the same requests (protobuf, JSON,
    splitting, drop rules, refused items, CloudWatch, profiles, RUM), byte for byte.
 2. Compaction in Rust (Parquet, index entries, summaries, text indexes): the same rows and entries as
-   `compact.py` for the same `_incoming/` files.
+   `compact.py` for the same `_incoming/` files. In parts, each checked against the Python output
+   (`tests/golden/compact/`, made by `make_compact_golden.py`):
+   a. raw OTLP JSON -> rows per signal, split by service, event hour and 4M rows, sorted, as Parquet;
+   b. each file's bloom filter and the day-filter digests (byte for byte);
+   c. the summaries (`svc_1m`, `edge_1m`, `rum`);
+   d. the worker (lease, write, index entries, commit, retire the fast lane's entries, delete inputs)
+      and the dispatcher (closed hours -> plans), with the same keys in S3 and DynamoDB;
+   e. the day sealer.
 3. Fast lane in Rust (`recent_indexer`).
 4. File lookup in the coordinator (today `obs-index-lookup`).
 5. Switch: the alerting and synthetics functions still use the tenant Firehose streams until they
