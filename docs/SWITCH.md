@@ -43,3 +43,14 @@ fast-lane files (only files indexed before the fast lane wrote Parquet; long exp
   test's `rust_sql`).
 - Leasyd infra: the three functions on `provided.al2023` with this repo's binaries (the Python
   stack kept for rollback). Deploying needs the owner's go-ahead.
+
+## Status (deployed)
+
+The three functions run this engine (`ENGINE=rust infra/deploy-phase4.sh`). Checked in production
+against the Python engine's recorded answers (leasyd-demo, 3 days): JSON, SQL, PromQL and a refused
+query give the same answers; the HTTP API answers, runs async jobs, polls, cancels and refuses
+callers without a tenant. Warm: JSON ~0.8-1 s, PromQL ~0.6 s, SQL ~13 s (Python ~10 s). Rollback:
+`infra/deploy-phase4.sh` without `ENGINE=rust`.
+
+Rule of thumb: the same numbers as the Python engine (64 workers, 64 MB per worker, 1 MB per file,
+64 files at once in a SQL worker), changed only when a measurement shows it helps.
