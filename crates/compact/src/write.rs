@@ -208,10 +208,7 @@ pub fn writer_props() -> Result<WriterProperties, String> {
 
 /// A Parquet writer into `buf` with `writer_props`, without the Arrow schema copy in the footer
 /// (as `DuckDB` writes them: smaller files; readers take the types from the Parquet schema).
-pub fn parquet_writer<'b>(
-    buf: &'b mut Vec<u8>,
-    schema: SchemaRef,
-) -> Result<ArrowWriter<&'b mut Vec<u8>>, String> {
+pub fn parquet_writer(buf: &mut Vec<u8>, schema: SchemaRef) -> Result<ArrowWriter<&mut Vec<u8>>, String> {
     let opts = parquet::arrow::arrow_writer::ArrowWriterOptions::new()
         .with_properties(writer_props()?)
         .with_skip_arrow_metadata(true);
