@@ -24,12 +24,12 @@ echo "Checking nothing is left:"
 left=0
 aws cloudformation describe-stacks --region "$REGION" --stack-name obs-engine-bench >/dev/null 2>&1 && { echo "  stack still there"; left=1; }
 aws iam get-role --role-name "$ROLE" >/dev/null 2>&1 && { echo "  expiry role still there"; left=1; }
-for f in obs-engine-worker obs-engine-query obs-engine-indexer; do
+for f in obs-engine-worker obs-engine-query obs-engine-indexer obs-engine-expiry; do
   aws lambda get-function --region "$REGION" --function-name "$f" >/dev/null 2>&1 && { echo "  function $f still there"; left=1; }
 done
 aws iam get-role-policy --role-name "${QUERY_ROLE:-obs-query}" --policy-name obs-engine-bench >/dev/null 2>&1 \
   && { echo "  bench policy still on the query role"; left=1; }
-aws scheduler get-schedule --region "$REGION" --name obs-engine-bench-expiry >/dev/null 2>&1 && { echo "  expiry schedule still there"; left=1; }
+aws events describe-rule --region "$REGION" --name obs-engine-bench-expiry >/dev/null 2>&1 && { echo "  expiry rule still there"; left=1; }
 n="$(aws s3api list-objects-v2 --bucket "$DATA_BUCKET" --prefix _engine/ --max-items 1 --query 'length(Contents || `[]`)' --output text --region "$REGION")"
 [ "$n" != "0" ] && { echo "  objects left under _engine/"; left=1; }
 [ "$left" = 0 ] && echo "  nothing left." || exit 1

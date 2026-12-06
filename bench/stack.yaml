@@ -20,7 +20,10 @@ Parameters:
   ExpiresAt:
     Type: String
     AllowedPattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
-    Description: When the stack deletes itself (UTC, yyyy-mm-ddThh:mm:ss).
+    Description: When the stack deletes itself (UTC, yyyy-mm-ddThh:mm:ss), for tags.
+  ExpiryCron:
+    Type: String
+    Description: The same time as a one-time rule, cron(M H D MON ? YYYY).
   MaxWorkers:
     Type: Number
     Default: 64
@@ -129,8 +132,8 @@ Resources:
         - { Key: purpose, Value: engine-bench }
         - { Key: expires, Value: !Ref ExpiresAt }
 
-  # Expiry: a one-time schedule deletes the stack. Its role is kept (a role can't be deleted while the
-  # deletion it started runs); teardown.sh removes it.
+  # Expiry: a rule fires once at ExpiresAt and a small function deletes the stack. The role is kept
+  # (it is in use while the deletion runs); teardown.sh removes it.
   ExpiryRole:
     Type: AWS::IAM::Role
     DeletionPolicy: Retain
@@ -141,9 +144,10 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - Effect: Allow
-            Principal: { Service: scheduler.amazonaws.com }
+            Principal: { Service: lambda.amazonaws.com }
             Action: sts:AssumeRole
-            Condition: { StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId } }
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
       Policies:
         - PolicyName: delete-the-bench-stack
           PolicyDocument:
@@ -153,7 +157,7 @@ Resources:
                 Action: [cloudformation:DeleteStack, cloudformation:DescribeStacks, cloudformation:DescribeStackResources]
                 Resource: !Ref AWS::StackId
               - Effect: Allow
-                Action: [lambda:DeleteFunction, lambda:GetFunction]
+                Action: [lambda:DeleteFunction, lambda:GetFunction, lambda:RemovePermission]
                 Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:obs-engine-*"
               - Effect: Allow
                 Action: [logs:DeleteLogGroup, logs:DescribeLogGroups]
@@ -162,25 +166,51 @@ Resources:
                 Action: [iam:DeleteRolePolicy, iam:GetRolePolicy]
                 Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/${QueryRoleName}"
               - Effect: Allow
-                Action: [scheduler:DeleteSchedule, scheduler:GetSchedule]
-                Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/obs-engine-bench-expiry"
+                Action: [events:DeleteRule, events:RemoveTargets, events:DescribeRule, events:ListTargetsByRule]
+                Resource: !Sub "arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/obs-engine-bench-expiry"
+      Tags:
+        - { Key: project, Value: obs }
+        - { Key: purpose, Value: engine-bench }
+        - { Key: expires, Value: !Ref ExpiresAt }
+
+  ExpiryFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: obs-engine-expiry
+      Description: Deletes the leasyd-engine benchmark stack when it expires
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt ExpiryRole.Arn
+      Timeout: 30
+      Environment:
+        Variables: { STACK: !Ref AWS::StackName }
+      Code:
+        ZipFile: |
+          import os, boto3
+          def handler(event, context):
+              boto3.client("cloudformation").delete_stack(StackName=os.environ["STACK"])
       Tags:
         - { Key: project, Value: obs }
         - { Key: purpose, Value: engine-bench }
         - { Key: expires, Value: !Ref ExpiresAt }
 
   Expiry:
-    Type: AWS::Scheduler::Schedule
+    Type: AWS::Events::Rule
     Properties:
       Name: obs-engine-bench-expiry
       Description: Deletes the leasyd-engine benchmark stack
-      ScheduleExpression: !Sub "at(${ExpiresAt})"
-      ScheduleExpressionTimezone: UTC
-      FlexibleTimeWindow: { Mode: "OFF" }
-      Target:
-        Arn: arn:aws:scheduler:::aws-sdk:cloudformation:deleteStack
-        RoleArn: !GetAtt ExpiryRole.Arn
-        Input: !Sub '{"StackName": "${AWS::StackName}"}'
+      ScheduleExpression: !Ref ExpiryCron
+      Targets:
+        - { Id: delete, Arn: !GetAtt ExpiryFunction.Arn }
+
+  ExpiryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ExpiryFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt Expiry.Arn
 
 Outputs:
   Coordinator:

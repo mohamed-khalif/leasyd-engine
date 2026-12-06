@@ -14,6 +14,7 @@ QUERY_ROLE="${QUERY_ROLE:-obs-query}"
 TENANT_READER_ROLE="${TENANT_READER_ROLE:-arn:aws:iam::$ACCOUNT:role/obs-tenant-reader}"
 LOOKUP_FUNCTION="${LOOKUP_FUNCTION:-obs-index-lookup}"
 EXPIRES="$(date -u -d "+$HOURS hours" +%Y-%m-%dT%H:%M:%S)"
+EXPIRY_CRON="$(date -u -d "+$HOURS hours" "+cron(%-M %-H %-d %-m ? %Y)")"
 TARGET=aarch64-unknown-linux-gnu
 
 if [ -z "${SKIP_BUILD:-}" ]; then
@@ -32,5 +33,5 @@ aws cloudformation deploy --region "$REGION" --stack-name obs-engine-bench \
   --template-file bench/build/packaged.yaml --capabilities CAPABILITY_NAMED_IAM \
   --tags project=obs purpose=engine-bench "expires=$EXPIRES" \
   --parameter-overrides "DataBucket=$DATA_BUCKET" "QueryRoleName=$QUERY_ROLE" \
-    "TenantReaderRoleArn=$TENANT_READER_ROLE" "LookupFunction=$LOOKUP_FUNCTION" "ExpiresAt=$EXPIRES"
+    "TenantReaderRoleArn=$TENANT_READER_ROLE" "LookupFunction=$LOOKUP_FUNCTION" "ExpiresAt=$EXPIRES" "ExpiryCron=$EXPIRY_CRON"
 echo "Deployed obs-engine-bench; it deletes itself at $EXPIRES UTC (bench/teardown.sh removes it sooner)."

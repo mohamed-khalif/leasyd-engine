@@ -108,6 +108,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tenant")
     ap.add_argument("--hours", type=float, default=24)
+    ap.add_argument("--end", help="end of the window (UTC, yyyy-mm-ddThh:mm:ssZ; default now)")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--concurrency", default="1,8,32")
     ap.add_argument("--index", action="store_true")
@@ -115,7 +116,8 @@ def main():
     ap.add_argument("--out", default="bench-results.json")
     a = ap.parse_args()
 
-    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    now = (datetime.fromisoformat(a.end.replace("Z", "+00:00")) if a.end
+           else datetime.now(timezone.utc).replace(second=0, microsecond=0))
     start, end = iso(now - timedelta(hours=a.hours)), iso(now)
     cases = json.loads((ROOT / "tests/golden/queries.json").read_text())
     if a.only:
