@@ -209,6 +209,16 @@ pub async fn seal(
     if dirty == 0 || item.contains_key("ids_deleted") {
         return Ok("nothing to seal".into());
     }
+    // An hour's digests go with its day's: rebuilt from what is left (a late chunk), its filter would
+    // rule out every earlier ID.
+    if p.hour.is_some()
+        && cat
+            .get(&format!("{}#_day#{}", p.tenant, p.signal), &p.day)
+            .await?
+            .is_some_and(|d| d.contains_key("ids_deleted"))
+    {
+        return Ok("nothing to seal".into());
+    }
     let prefix = data_prefix(&p.tenant, &p.signal);
     if sealed == dirty {
         let day_end = day_start(&p.day).unwrap_or(0) + 86_400;

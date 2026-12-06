@@ -45,6 +45,8 @@ pub struct Settings {
     pub bloom_inline_max: usize,
     /// Write usage records (`USAGE_TABLE` set).
     pub usage: bool,
+    /// Honour `crash_after` in worker events (`ALLOW_CRASH_INJECTION=true`; tests only).
+    pub allow_crash: bool,
 }
 
 impl Default for Settings {
@@ -62,6 +64,7 @@ impl Default for Settings {
                 .collect(),
             bloom_inline_max: 1024,
             usage: true,
+            allow_crash: false,
         }
     }
 }
@@ -411,7 +414,19 @@ pub async fn work(
             json!({"skipped": "another worker holds this chunk"}),
         ));
     }
-    let r = compact_chunk(store, cat, cfg, (tenant, &signal, &dt, &hour, &batch), now).await;
+    let crash = event["crash_after"]
+        .as_str()
+        .filter(|_| cfg.allow_crash)
+        .map(str::to_owned);
+    let r = compact_chunk(
+        store,
+        cat,
+        cfg,
+        (tenant, &signal, &dt, &hour, &batch),
+        now,
+        crash.as_deref(),
+    )
+    .await;
     release_lease(cat, &lease, owner).await;
     r
 }
@@ -437,7 +452,15 @@ async fn compact_chunk(
     cfg: &Settings,
     (tenant, signal, dt, hour, batch): (&str, &str, &str, &str, &str),
     now: f64,
+    crash: Option<&str>,
 ) -> Result<Value, String> {
+    let crash_at = |step: &str| -> Result<(), String> {
+        if crash == Some(step) {
+            Err(format!("injected crash after step '{step}'"))
+        } else {
+            Ok(())
+        }
+    };
     let ppk = plan_pk(tenant, signal, dt, hour);
     let Some(plan) = cat.get(&ppk, batch).await? else {
         return Ok(done(batch, json!({"skipped": "no such plan (already finished)"})));
@@ -510,6 +533,7 @@ async fn compact_chunk(
                 .await?;
             }
         }
+        crash_at("write")?;
         // 2. Catalog: the hours and days it adds to are dirty, then its entries.
         let fields = bloom_fields(signal, &cfg.bloom_attributes);
         let mut periods: BTreeSet<(String, String)> = BTreeSet::new();
@@ -587,12 +611,19 @@ async fn compact_chunk(
             .filter(|f| f.table == signal)
             .map(|f| json!({"key": f.key, "rows": f.w.rows, "size_bytes": f.w.bytes.len(), "min_ts": f.w.min_ts, "max_ts": f.w.max_ts}))
             .collect();
+        crash_at("index")?;
         // 3. Commit.
         cat.set(&ppk, batch, "status", s("committed")).await?;
+        crash_at("commit")?;
     }
     // 4. Retire the fast lane's entries for these raw files.
     retire_raw_entries(store, cat, &raw_files_pk(tenant, signal, dt, hour), keys.clone()).await?;
+    crash_at("retire")?;
     // 5-6. Clean up.
+    if crash == Some("partial_delete") {
+        delete_keys(store, &keys[..keys.len() / 2]).await?;
+        crash_at("partial_delete")?;
+    }
     delete_keys(store, &keys).await?;
     cat.delete(&ppk, batch, None).await?;
     Ok(done(

@@ -123,6 +123,15 @@ impl TenantS3 {
         Ok(creds)
     }
 
+    /// The tenant's credentials: (access key, secret key, session token).
+    ///
+    /// # Errors
+    /// The role can't be assumed.
+    pub async fn keys(&self, tenant: &str) -> Result<(String, String, String), QueryError> {
+        let c = self.creds(tenant).await?;
+        Ok((c.key.clone(), c.secret.clone(), c.token.clone()))
+    }
+
     /// Object stores for a request's buckets, reading as its tenant.
     pub async fn stores(&self, req: &Request) -> Result<Stores, QueryError> {
         self.stores_for(&req.tenant, buckets(req)).await

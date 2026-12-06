@@ -107,6 +107,51 @@ impl DynamoCatalog {
 
 #[async_trait]
 impl Catalog for DynamoCatalog {
+    async fn query_range(
+        &self,
+        pk: &str,
+        between: Option<(&str, &str)>,
+        at_least: Option<(&str, &str)>,
+        consistent: bool,
+    ) -> Result<(Vec<Item>, f64), String> {
+        let mut out = Vec::new();
+        let mut units = 0.0;
+        let mut start = None;
+        loop {
+            let mut req = self
+                .client
+                .query()
+                .table_name(&self.index)
+                .expression_attribute_values(":pk", AttributeValue::S(pk.to_owned()))
+                .consistent_read(consistent)
+                .return_consumed_capacity(aws_sdk_dynamodb::types::ReturnConsumedCapacity::Total)
+                .set_exclusive_start_key(start);
+            req = match between {
+                Some((lo, hi)) => req
+                    .key_condition_expression("pk = :pk AND sk BETWEEN :lo AND :hi")
+                    .expression_attribute_values(":lo", AttributeValue::S(lo.to_owned()))
+                    .expression_attribute_values(":hi", AttributeValue::S(hi.to_owned())),
+                None => req.key_condition_expression("pk = :pk"),
+            };
+            if let Some((name, v)) = at_least {
+                req = req
+                    .filter_expression("#f >= :least")
+                    .expression_attribute_names("#f", name)
+                    .expression_attribute_values(":least", AttributeValue::S(v.to_owned()));
+            }
+            let r = req.send().await.map_err(text)?;
+            units += r
+                .consumed_capacity()
+                .and_then(aws_sdk_dynamodb::types::ConsumedCapacity::capacity_units)
+                .unwrap_or(0.0);
+            out.extend(r.items().iter().map(from_item));
+            start = r.last_evaluated_key;
+            if start.is_none() {
+                return Ok((out, units));
+            }
+        }
+    }
+
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Item>, String> {
         let out = self
             .client

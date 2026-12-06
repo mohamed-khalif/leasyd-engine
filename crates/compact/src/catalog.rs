@@ -87,6 +87,30 @@ pub trait Catalog: Send + Sync {
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Item>, String>;
     /// Every item of a partition, by sort key (consistent).
     async fn query(&self, pk: &str) -> Result<Vec<Item>, String>;
+    /// A partition's items with sort keys in `between` (inclusive) and, with `at_least`, whose
+    /// string attribute is at least a value (a filter, as `max_ts >= :start`) -> (items, read
+    /// units, 0 where unknown). `consistent`: a consistent read.
+    async fn query_range(
+        &self,
+        pk: &str,
+        between: Option<(&str, &str)>,
+        at_least: Option<(&str, &str)>,
+        consistent: bool,
+    ) -> Result<(Vec<Item>, f64), String> {
+        let _ = consistent;
+        let items = self.query(pk).await?;
+        Ok((
+            items
+                .into_iter()
+                .filter(|it| {
+                    let sk = it.get("sk").and_then(Attr::s).unwrap_or_default();
+                    between.is_none_or(|(lo, hi)| lo <= sk && sk <= hi)
+                        && at_least.is_none_or(|(k, v)| it.get(k).and_then(Attr::s).is_some_and(|x| x >= v))
+                })
+                .collect(),
+            0.0,
+        ))
+    }
     /// Puts an item -> false when its condition failed.
     async fn put(&self, item: Item, cond: PutIf) -> Result<bool, String>;
     /// `ADD` numbers and string sets to an item (creating it).

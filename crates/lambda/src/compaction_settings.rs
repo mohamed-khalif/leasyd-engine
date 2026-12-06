@@ -33,5 +33,6 @@ pub fn from_env() -> Settings {
         bloom_attributes: list("BLOOM_ATTRIBUTES", d.bloom_attributes),
         bloom_inline_max: num("BLOOM_INLINE_MAX_BYTES", d.bloom_inline_max),
         usage: var("USAGE_TABLE").is_some(),
+        allow_crash: var("ALLOW_CRASH_INJECTION").as_deref() == Some("true"),
     }
 }

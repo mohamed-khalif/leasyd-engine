@@ -15,12 +15,14 @@ import json
 import os
 import random
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEASYD = os.environ.get("LEASYD", os.path.join(HERE, "..", "..", "..", "..", "Leasyd"))
 os.environ.update(AWS_DEFAULT_REGION="us-east-1", AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing",
                   BUCKET="obs-data", INDEX_TABLE="obs-index", USAGE_TABLE="obs-usage", WORKER_FUNCTION="obs-compaction-worker",
-                  COMPACT_SIGNALS="logs,traces", MAX_INPUT_FILES="2", GRACE_MINUTES="10")
+                  COMPACT_SIGNALS="logs,traces", MAX_INPUT_FILES="2", GRACE_MINUTES="10",
+                  ALLOW_CRASH_INJECTION="true", TENANT_READER_ROLE_ARN="arn:aws:iam::123456789012:role/obs-tenant-reader")
 sys.path.insert(0, os.path.join(LEASYD, "services", "compaction"))
 
 import boto3  # noqa: E402
@@ -72,6 +74,58 @@ FAST_KEYS = [FAST, "_incoming/tenant=acme/logs/dt=2026-09-26/hour=20/f2.json.gz"
              "_incoming/tenant=acme/traces/dt=2026-09-26/hour=20/t1.json.gz"]
 
 
+def first_trace(seed):
+    rnd = random.Random(seed)
+    return "%032x" % rnd.getrandbits(128)
+
+
+LOOKUPS = [
+    {"tenant": TENANT, "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T21:59:59Z"},
+    {"tenant": TENANT, "services": ["web"], "start": "2026-09-26T20:10:00Z", "end": "2026-09-26T20:20:00Z"},
+    {"tenant": TENANT, "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T21:59:59Z", "match": {"trace_id": first_trace(1).upper()}},
+    {"tenant": TENANT, "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T21:59:59Z", "match": {"trace_id": "deadbeef" * 4}},
+    {"tenant": TENANT, "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T21:59:59Z", "match": {"request.id": " R5 "}},
+    {"tenant": TENANT, "signal": "traces", "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T20:59:59Z",
+     "match": {"trace_id": "%032x" % 3}},
+    {"tenant": TENANT, "start": "2026-09-26", "end": "2026-09-26T23:00:00+02:00", "services": ["web", "api", "nobody"]},
+    {"tenant": TENANT, "start": "2026-09-26T21:00:00Z", "end": "2026-09-26T20:00:00Z"},
+    {"tenant": "Not_A_Tenant", "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T21:00:00Z"},
+    # A field the logs' filters don't hold (nothing ruled out, nothing fetched); two terms, one a number.
+    {"tenant": TENANT, "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T21:59:59Z", "match": {"session_id": "s1"}},
+    {"tenant": TENANT, "start": "2026-09-26T20:00:00Z", "end": "2026-09-26T21:59:59Z",
+     "match": {"trace_id": first_trace(1), "request.id": 5}},
+]
+
+
+def run_lookups(s3, ddb, label, out, later=0):
+    """Every lookup now (or `later` seconds from now) -> out[label] = {"now", "state" (catalog and
+    filter objects), "results"}."""
+    import datetime as dt
+
+    import lookup
+    lookup.sts = boto3.client("sts")
+    lookup._sessions.clear()
+    now = time.time() + later
+
+    class Later(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return dt.datetime.fromtimestamp(now, tz)
+    lookup.datetime = Later
+    results = []
+    for q in LOOKUPS:
+        try:
+            r = lookup.lookup(**q)
+            r["stats"].pop("ms", None)
+            r["stats"].pop("read_units", None)
+            results.append(r)
+        except Exception as e:  # noqa: BLE001
+            results.append({"error": type(e).__name__})
+    state = dump(s3, ddb)
+    state["objects"] = {k: v for k, v in state["objects"].items() if "_bloom/" in k}
+    out[label] = {"now": now, "state": state, "results": results}
+
+
 def dump(s3, ddb):
     objects = {}
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket="obs-data"):
@@ -112,19 +166,41 @@ def main():
         ev = {"detail": {"object": {"key": k.replace("=", "%3D")}}, "time": "2026-09-26T21:05:00Z"}
         fast_results.append(handler.recent_indexer(ev, ctx))
     before = dump(s3, ddb)
+    lookups = {}
+    run_lookups(s3, ddb, "fast_lane", lookups)
     invoked = []
     handler._invoke_worker = lambda payload: invoked.append(payload)
     result = handler.dispatcher({}, ctx)
+    run_lookups(s3, ddb, "planned", lookups)
+    # A worker stopped after writing its entries (plan still planned), then after committing (its
+    # raw files' fast-lane entries not retired yet): the handover hides the right copy each time.
+    for crash, label in (("index", "indexed_not_committed"), ("commit", "committed_not_retired")):
+        try:
+            handler.worker({**invoked[0], "crash_after": crash}, ctx)
+        except RuntimeError:
+            pass
+        run_lookups(s3, ddb, label, lookups)
+    # A chunk with no fast-lane files (hour 21) stopped after writing its entries: hidden while its plan
+    # is planned; hours later, past the plan-check window, its entries are shown without checking it.
+    try:
+        handler.worker({**invoked[2], "crash_after": "index"}, ctx)
+    except RuntimeError:
+        pass
+    run_lookups(s3, ddb, "indexed_no_fast_lane", lookups)
+    run_lookups(s3, ddb, "indexed_no_fast_lane_7h_later", lookups, later=7 * 3600)
     for payload in invoked:
         handler.worker(payload, ctx)
     after = dump(s3, ddb)
+    run_lookups(s3, ddb, "compacted", lookups)
     # The day sealer: one hour sealed on request, then two scheduled runs (the days are long closed:
     # the first seals them, the second deletes their digests, kept 3 days).
     sctx = type("Ctx", (), {"aws_request_id": "req-2", "get_remaining_time_in_millis": lambda self: 900_000})()
     seal_hour = handler.sealer({"only": {"tenant": TENANT, "signal": "logs", "dt": "2026-09-26", "hour": "20"}}, sctx)
     after_hour = dump(s3, ddb)
+    run_lookups(s3, ddb, "hour_sealed", lookups)
     seal1 = handler.sealer({}, sctx)
     after_seal1 = dump(s3, ddb)
+    run_lookups(s3, ddb, "sealed", lookups)
     seal2 = handler.sealer({}, sctx)
     after_seal2 = dump(s3, ddb)
     # A late raw file for the same hour, after the day's digests are gone: compacted, then the day is
@@ -135,11 +211,25 @@ def main():
     handler.dispatcher({}, ctx)
     for payload in late:
         handler.worker(payload, ctx)
+    run_lookups(s3, ddb, "late", lookups)
     seal3 = handler.sealer({}, sctx)
     seal4 = handler.sealer({"only": {"tenant": TENANT, "signal": "logs", "dt": "2026-09-26", "hour": "20"}}, sctx)
     after_late = dump(s3, ddb)
+    run_lookups(s3, ddb, "late_sealed", lookups)
+    # Filters gone or broken: a file's bloom in S3 deleted, an inline bloom shorter than its size says,
+    # the traces' day filter deleted. None of them may rule a file out.
+    items = ddb.scan(TableName="obs-index")["Items"]
+    in_s3 = sorted(i["bloom_s3_key"]["S"] for i in items if "bloom_s3_key" in i and "#logs#" in i["pk"]["S"])
+    s3.delete_object(Bucket="obs-data", Key=in_s3[0])
+    inline = sorted((i["pk"]["S"], i["sk"]["S"]) for i in items if "bloom" in i and "#logs#" in i["pk"]["S"])
+    ddb.update_item(TableName="obs-index", Key={"pk": {"S": inline[0][0]}, "sk": {"S": inline[0][1]}},
+                    UpdateExpression="SET bloom = :b", ExpressionAttributeValues={":b": {"B": b"\x00"}})
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket="obs-data", Prefix="data/tenant=acme/traces/_bloom/day/"):
+        for o in page.get("Contents", []):
+            s3.delete_object(Bucket="obs-data", Key=o["Key"])
+    run_lookups(s3, ddb, "filters_missing", lookups)
     with open(os.path.join(HERE, "state.json"), "w") as f:
-        json.dump({"raw": {k: base64.b64encode(v).decode() for k, v in RAW.items()}, "fast_keys": FAST_KEYS,
+        json.dump({"lookups": LOOKUPS, "lookup_runs": lookups, "raw": {k: base64.b64encode(v).decode() for k, v in RAW.items()}, "fast_keys": FAST_KEYS,
                    "fast_results": fast_results, "before": before, "after": after, "dispatched": result, "invoked": invoked,
                    "seal_hour": seal_hour, "after_hour": after_hour, "seal1": seal1, "after_seal1": after_seal1,
                    "seal2": seal2, "after_seal2": after_seal2, "late_invoked": late, "late_raw": base64.b64encode(raw(doc_logs("web", 6, H + 120, trace_ids=True, seed=2))).decode(), "seal3": seal3, "seal4": seal4,

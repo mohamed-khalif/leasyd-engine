@@ -47,7 +47,12 @@ client -> obs-ingest (Rust) --PUT, then 200--> S3 Express: wal/<tenant>/<signal>
 3. Fast lane in Rust (`recent_indexer`): `worker::fast_lane`, Lambda `recent-indexer`. Checked against
    the Python one in the same fake-AWS run (4 raw files: one filter too big for the catalog, shared by
    two services' files; spans with their summaries; skipped events), and its records in parts.
-4. File lookup in the coordinator (today `obs-index-lookup`).
+4. File lookup in Rust (`lookup.rs`, Lambda `index-lookup`, in place of `obs-index-lookup`: the same
+   event and answer). Checked against `lookup.py` in the same fake-AWS run: 11 lookups (time ranges,
+   services, IDs, a field no filter holds, bad tenants and times) at 12 stages (fast lane only,
+   planned, a worker stopped after writing its entries and after committing, the same 7 hours later
+   past the plan-check window, compacted, an hour sealed, days sealed, a late file, filters deleted
+   or broken): the same files and counts.
 5. Switch: the alerting and synthetics functions still use the tenant Firehose streams until they
    move to the WAL too; then the streams go. Each switch needs the owner's go-ahead.
 
@@ -86,3 +91,10 @@ Side by side on real raw files (`tests/golden/compact/side_by_side.py`, 2026-12-
 waiting then, 1,040 rows of logs, traces and metrics): the same files, rows, filters, digests and
 summaries; Rust 39 ms, Python 448 ms. Files are written without the Arrow schema copy in the
 footer (as DuckDB); on files this small the page statistics still make them ~10% bigger (5 KB).
+
+The lookup (step 4) reads the catalog and filters as the tenant (the tenant reader role), as
+`lookup.py`. Times are read as Python's `datetime.fromisoformat` (3.11), except ordinal and week dates
+(`2026-W39-6`), which it refuses. Building its golden run found a bug in the sealer, fixed in both
+(Python and Rust): sealing an hour by hand after its day's digests were deleted built the hour's
+filter from a late chunk alone, so lookups missed every earlier ID of that hour. An hour is no longer
+sealed once its day's digests are gone (scheduled runs never did this; only the manual `only` hook).

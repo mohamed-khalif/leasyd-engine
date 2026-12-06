@@ -173,6 +173,7 @@ async fn same_objects_and_catalog_as_python() {
         bucket: "obs-data".into(),
         signals: vec!["logs".into(), "traces".into()],
         max_input_files: 2,
+        allow_crash: true,
         ..Settings::default()
     };
     let now = 1_796_600_000.0; // well after the scenario's hours
@@ -189,6 +190,15 @@ async fn same_objects_and_catalog_as_python() {
         state["invoked"],
         "workers started"
     );
+    // As Python ran it: the first worker stopped after writing its entries, then after committing.
+    // Then the hour-21 chunk's worker, after writing its entries.
+    for (i, crash) in [(0, "index"), (0, "commit"), (2, "index")] {
+        let mut p = payloads[i].clone();
+        assert_eq!(p["batch_id"], state["invoked"][i]["batch_id"]);
+        p["crash_after"] = serde_json::json!(crash);
+        let e = work(&store, &cat, &cfg, &p, "req-1", now).await.unwrap_err();
+        assert!(e.contains(crash), "{e}");
+    }
     for p in &payloads {
         work(&store, &cat, &cfg, p, "req-1", now).await.unwrap();
     }

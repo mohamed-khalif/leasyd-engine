@@ -11,6 +11,7 @@
 pub mod bloom;
 pub mod catalog;
 pub mod duck;
+pub mod lookup;
 pub mod rows;
 pub mod seal;
 pub mod stage;
