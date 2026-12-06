@@ -1,0 +1,56 @@
+# Ingest in Rust
+
+Today: `obs-ingest` (Python) checks and converts each request, then puts it on the tenant's Firehose
+stream; Firehose batches it into `_incoming/tenant=<T>/<signal>/dt=/hour=/` (gzip members back to
+back, one file every 30 s or 64 MB); each new file starts the fast lane (`recent_indexer`) and,
+once its hour is closed, compaction (Parquet, the file catalog, summaries, text indexes).
+
+Target (as Oodle): a write-ahead log in S3 instead of Firehose, and Rust everywhere after it.
+
+```
+client -> obs-ingest (Rust) --PUT, then 200--> S3 Express: wal/<tenant>/<signal>/<ms>-<id>
+                                                       |
+            obs-wal-merger (Rust, every few seconds) --+--> _incoming/tenant=<T>/<signal>/dt=/hour=/<file>.json.gz
+                                                                 |
+                                                     fast lane, compaction (unchanged, then Rust)
+```
+
+- **Ingest**: the same checks, limits and answers as today (tenant from the authorizer, closed
+  accounts 403, daily caps 429, drop rules, refused timestamps, `obs.*` stripped, the meter, OTLP
+  protobuf/JSON, gzip, CloudWatch metrics and logs, profiles, RUM). Each request's records (the
+  same bytes Firehose gets today) are one object in an S3 Express One Zone bucket; the client gets
+  200 once that PUT succeeds, as today once Firehose has the records.
+- **Merger**: joins a tenant's WAL objects for one signal into one `_incoming/` file, exactly as
+  Firehose writes them, once the oldest is 30 s old (the tenant's `buffer_seconds`) or they reach
+  64 MB; then deletes them. The fast lane and compaction see the same files as today, so ingest
+  switches on its own. A crash between writing a file and deleting its WAL objects can store them
+  twice, as Firehose can (at least once).
+- One zone: S3 Express keeps data in one availability zone; until merged (about 30 s), losing that
+  zone loses those requests. Firehose keeps three zones.
+
+## Steps (each checked against today's output before it is switched)
+
+1. Ingest + merger. Golden test: the Python ingest's records for the same requests (protobuf, JSON,
+   splitting, drop rules, refused items, CloudWatch, profiles, RUM), byte for byte.
+2. Compaction in Rust (Parquet, index entries, summaries, text indexes): the same rows and entries as
+   `compact.py` for the same `_incoming/` files.
+3. Fast lane in Rust (`recent_indexer`).
+4. File lookup in the coordinator (today `obs-index-lookup`).
+5. Switch: the alerting and synthetics functions still use the tenant Firehose streams until they
+   move to the WAL too; then the streams go. Each switch needs the owner's go-ahead.
+
+Same numbers as today: 30 s / 64 MB files, 1,000 KiB records, the same limits and caps.
+
+## Status
+
+Step 1 is built (`crates/ingest`; Lambdas `ingest` and `wal-merger` in `crates/lambda`), not deployed.
+The golden test (`tests/golden/ingest/cases.json.gz`, made by `make_ingest_golden.py` from the
+Python ingest) gives the same answers, the same records byte for byte and the same meter updates in
+51 cases: OTLP logs, traces and metrics (protobuf, JSON, gzip), splitting into records, oversized
+items, refused timestamps, drop rules (with sampling by trace id), caps, ended trials and
+subscriptions, CloudWatch metrics and logs, profiles (protobuf and JSON) and browser data.
+`gen_schema.py` writes the protobuf schema the decoder reads from the same OTLP package.
+
+Known differences (requests no exporter sends): a JSON body with an unpaired `\ud800` escape is
+refused (Python keeps it); error messages that quote a parser's own words differ in those words;
+where the Python ingest crashes (a 502 from API Gateway) the Rust one answers 400 or 500.

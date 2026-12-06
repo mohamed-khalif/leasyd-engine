@@ -5,6 +5,7 @@
 //! the tenant as a session tag (as the current engine does), so IAM refuses any object outside that
 //! tenant's prefix even if a bug asked for one.
 
+pub mod ingest_tenants;
 pub mod jobstore;
 pub mod tenants;
 

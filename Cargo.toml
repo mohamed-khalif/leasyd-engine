@@ -47,6 +47,7 @@ leasyd-service = { path = "crates/service" }
 leasyd-schema = { path = "crates/schema" }
 leasyd-query = { path = "crates/query" }
 leasyd-worker = { path = "crates/worker" }
+leasyd-ingest = { path = "crates/ingest" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

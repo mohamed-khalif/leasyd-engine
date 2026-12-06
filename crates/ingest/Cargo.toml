@@ -1,0 +1,29 @@
+[package]
+name = "leasyd-ingest"
+description = "The ingest: OTLP, CloudWatch, profiles and browser data checked and stored in the write-ahead log, and the merger"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+blake2 = "0.11"
+bytes = "1"
+chrono.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+futures.workspace = true
+object_store.workspace = true
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
