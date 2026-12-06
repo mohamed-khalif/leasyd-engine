@@ -1,6 +1,54 @@
 {
  "written": [
   {
+   "service": "api",
+   "dt": "2026-09-26",
+   "hour": "20",
+   "part": 0,
+   "relpath": "dt=2026-09-26/hour=20/service=api/part-golden-000.parquet",
+   "rows": 5,
+   "min_ts": "2026-09-26T20:00:00.000000Z",
+   "max_ts": "2026-09-26T20:01:00.000000Z",
+   "bloom": {
+    "m": 64,
+    "k": 15,
+    "n": 3,
+    "bits": "fmX4pzL5y5g="
+   }
+  },
+  {
+   "service": "api",
+   "dt": "2026-09-26",
+   "hour": "21",
+   "part": 0,
+   "relpath": "dt=2026-09-26/hour=21/service=api/part-golden-000.parquet",
+   "rows": 1,
+   "min_ts": "2026-09-26T21:00:00.000000Z",
+   "max_ts": "2026-09-26T21:00:00.000000Z",
+   "bloom": {
+    "m": 64,
+    "k": 44,
+    "n": 1,
+    "bits": "z+fz+Xw+Hp8="
+   }
+  },
+  {
+   "service": "db",
+   "dt": "2026-09-26",
+   "hour": "20",
+   "part": 0,
+   "relpath": "dt=2026-09-26/hour=20/service=db/part-golden-000.parquet",
+   "rows": 2,
+   "min_ts": "2026-09-26T20:00:00.000000Z",
+   "max_ts": "2026-09-26T20:00:00.000000Z",
+   "bloom": {
+    "m": 64,
+    "k": 44,
+    "n": 1,
+    "bits": "/v/A/x/w/wM="
+   }
+  },
+  {
    "service": "edge svc/1",
    "dt": "2026-09-26",
    "hour": "20",
@@ -63,6 +111,38 @@
     "n": 0,
     "bits": "AAAAAAAAAAA="
    }
+  },
+  {
+   "service": "web",
+   "dt": "2026-09-26",
+   "hour": "20",
+   "part": 0,
+   "relpath": "dt=2026-09-26/hour=20/service=web/part-golden-000.parquet",
+   "rows": 6,
+   "min_ts": "2026-09-26T20:00:00.000000Z",
+   "max_ts": "2026-09-26T20:01:00.000000Z",
+   "bloom": {
+    "m": 64,
+    "k": 9,
+    "n": 5,
+    "bits": "3jXgQ1h9qQo="
+   }
+  },
+  {
+   "service": "web",
+   "dt": "2026-09-26",
+   "hour": "21",
+   "part": 0,
+   "relpath": "dt=2026-09-26/hour=21/service=web/part-golden-000.parquet",
+   "rows": 1,
+   "min_ts": "2026-09-26T21:00:00.000000Z",
+   "max_ts": "2026-09-26T21:00:00.000000Z",
+   "bloom": {
+    "m": 64,
+    "k": 44,
+    "n": 1,
+    "bits": "z+fz+Xw+Hp8="
+   }
   }
  ],
  "summaries": [
@@ -71,24 +151,47 @@
    "dt": "2026-09-26",
    "hour": "20",
    "relpath": "dt=2026-09-26/hour=20/service=all/part-golden-000.parquet",
-   "rows": 4,
+   "rows": 10,
    "min_ts": "2026-09-26T20:00:00.000000Z",
-   "max_ts": "2026-09-26T20:00:00.000000Z"
+   "max_ts": "2026-09-26T20:01:00.000000Z"
+  },
+  {
+   "table": "svc_1m",
+   "dt": "2026-09-26",
+   "hour": "21",
+   "relpath": "dt=2026-09-26/hour=21/service=all/part-golden-000.parquet",
+   "rows": 2,
+   "min_ts": "2026-09-26T21:00:00.000000Z",
+   "max_ts": "2026-09-26T21:00:00.000000Z"
   },
   {
    "table": "edge_1m",
    "dt": "2026-09-26",
    "hour": "20",
    "relpath": "dt=2026-09-26/hour=20/service=all/part-golden-000.parquet",
-   "rows": 1,
+   "rows": 4,
    "min_ts": "2026-09-26T20:00:00.000000Z",
-   "max_ts": "2026-09-26T20:00:00.000000Z"
+   "max_ts": "2026-09-26T20:01:00.000000Z"
+  },
+  {
+   "table": "edge_1m",
+   "dt": "2026-09-26",
+   "hour": "21",
+   "relpath": "dt=2026-09-26/hour=21/service=all/part-golden-000.parquet",
+   "rows": 1,
+   "min_ts": "2026-09-26T21:00:00.000000Z",
+   "max_ts": "2026-09-26T21:00:00.000000Z"
   }
  ],
  "digests": {
+  "2026-09-26/20/6": "DoaaA4Wkptliujgx",
   "2026-09-26/20/8": "2p6aZRG0SUeOO097",
   "2026-09-26/20/9": "NozL4/5zMpuYy6yH",
-  "2026-09-26/20/10": "P8YGVMtQouahulMM",
-  "2026-09-26/20/12": "Om0jmkoFUwDPjBHoQZEmqbWoaKrBQOGh"
+  "2026-09-26/20/10": "yibOZttlmmCrACEbP8YGVMtQouahulMM",
+  "2026-09-26/20/11": "csvx14dToMK5TNqt",
+  "2026-09-26/20/12": "Om0jmkoFUwDPjBHoQZEmqbWoaKrBQOGh",
+  "2026-09-26/20/14": "QF8xtmOwmITnsE9o",
+  "2026-09-26/20/15": "//eBVT0miZP2XLjI",
+  "2026-09-26/21/8": "h1ZhH90eXzuAIsHa"
  }
 }

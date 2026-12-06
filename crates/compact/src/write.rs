@@ -163,19 +163,19 @@ pub fn parquet_bytes(batch: &RecordBatch) -> Result<Vec<u8>, String> {
 
 // ------------------------------------------------------------------ arrays
 
-fn strings<'a>(v: impl Iterator<Item = Option<&'a str>>) -> ArrayRef {
+pub(crate) fn strings<'a>(v: impl Iterator<Item = Option<&'a str>>) -> ArrayRef {
     Arc::new(v.collect::<StringArray>())
 }
 
-fn ts_us(v: impl Iterator<Item = Option<i64>>) -> ArrayRef {
+pub(crate) fn ts_us(v: impl Iterator<Item = Option<i64>>) -> ArrayRef {
     Arc::new(v.collect::<TimestampMicrosecondArray>())
 }
 
-fn i64s(v: impl Iterator<Item = Option<i64>>) -> ArrayRef {
+pub(crate) fn i64s(v: impl Iterator<Item = Option<i64>>) -> ArrayRef {
     Arc::new(v.collect::<Int64Array>())
 }
 
-fn i32s(v: impl Iterator<Item = Option<i32>>) -> ArrayRef {
+pub(crate) fn i32s(v: impl Iterator<Item = Option<i32>>) -> ArrayRef {
     Arc::new(v.collect::<Int32Array>())
 }
 
@@ -183,7 +183,7 @@ fn f64s(v: impl Iterator<Item = Option<f64>>) -> ArrayRef {
     Arc::new(v.collect::<Float64Array>())
 }
 
-fn field_of(schema: &Fields, name: &str) -> Arc<Field> {
+pub(crate) fn field_of(schema: &Fields, name: &str) -> Arc<Field> {
     schema
         .iter()
         .find(|f| f.name() == name)
@@ -192,7 +192,7 @@ fn field_of(schema: &Fields, name: &str) -> Arc<Field> {
 }
 
 /// A map column (`MAP(VARCHAR, VARCHAR)`), never NULL.
-fn maps<'a>(dt: &DataType, v: impl Iterator<Item = &'a Map>) -> ArrayRef {
+pub(crate) fn maps<'a>(dt: &DataType, v: impl Iterator<Item = &'a Map>) -> ArrayRef {
     let DataType::Map(entries, sorted) = dt else {
         unreachable!("a map type")
     };

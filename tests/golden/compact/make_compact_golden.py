@@ -43,6 +43,47 @@ ATTRS = [a("obs.tenant", {"stringValue": "x"}), a("s", {"stringValue": "v"}), a(
          a("int-and-double", {"intValue": None, "doubleValue": 1.5}), a("request.id", {"stringValue": "\u00a0 ReQ-\u0130\t "})]
 RES = {"attributes": [a("service.name", {"stringValue": "edge svc/1"}), a("obs.tenant", {"stringValue": "t"}),
                       a("host.name", {"stringValue": "h"}), {"key": None, "value": {"stringValue": "nokey"}}]}
+M = 60 * 10**9
+
+
+def res(service, **attrs):
+    return {"attributes": [a("service.name", {"stringValue": service})] + [a(k, {"stringValue": v}) for k, v in attrs.items()]}
+
+
+def span(tid, sid, parent, t, dur=None, kind=2, code=0, name="op"):
+    sp = {"traceId": tid, "spanId": sid, "name": name, "kind": kind, "startTimeUnixNano": str(t), "status": {"code": code}}
+    if parent:
+        sp["parentSpanId"] = parent
+    if dur is not None:
+        sp["endTimeUnixNano"] = str(t + dur)
+    return sp
+
+
+# For the summaries: services calling each other over minutes and hours, errors, platforms, details.
+SUMMARY_SPANS = {"resourceSpans": [
+    {"resource": res("web", **{"cloud.platform": "aws_lambda", "service.version": "1.2", "cloud.region": "us-east-1",
+                               "host.name": "h1", "telemetry.sdk.language": "python"}),
+     "scopeSpans": [{"spans": [span("t1", "w1", None, H + 10, 5000), span("t2", "w2", None, H + M + 1, 7000, code=2),
+                               span("t3", "w3", None, H + 3600 * 10**9 + 5, 100), span("t4", "w4", "x", H + 20, 50, kind=1),
+                               span("t5", "w5", "w1", H + 30, None, kind=None), span("t1", "w6", "w1", H + 40, 9, kind=3)]}]},
+    {"resource": res("web", **{"cloud.platform": "aws_ecs"}),
+     "scopeSpans": [{"spans": [span("t6", "e1", None, H + 50, 10)]}]},
+    {"resource": res("api", **{"k8s.pod.name": "p1"}),
+     "scopeSpans": [{"spans": [span("t1", "a1", "w6", H + 60, 30, kind=2), span("t1", "a2", "w6", H + 61, 30, kind=5, code=2),
+                               span("t2", "a3", "w2", H + M + 2, 3, kind=2, code=2), span("t1", "a4", "a1", H + 62, 1, kind=3),
+                               span("t3", "a5", "w3", H + 3600 * 10**9 + 6, 1), span("t9", "a6", "nobody", H + 70, 1)]}]},
+    {"resource": res("db"), "scopeSpans": [{"spans": [span("t1", "d1", "a4", H + 63, 2, kind=2),
+                                                       span("t1", "d1", "a4", H + 64, 2, kind=2, code=2)]}]},
+]}
+SUMMARY_LOGS = {"resourceLogs": [
+    {"resource": res("shop-web", **{"telemetry.sdk.name": "leasyd-rum", "browser.name": "Safari"}),
+     "scopeLogs": [{"logRecords": [{"timeUnixNano": str(H + 3600 * 10**9 + 9), "severityNumber": 17, "body": {"stringValue": "js_error x"},
+                                    "traceId": "abc", "attributes": [a("rum.type", {"stringValue": "js_error"})]},
+                                   {"timeUnixNano": str(H + 11), "severityNumber": 9, "body": {"stringValue": "page_view /"}}]}]},
+    {"resource": res("other", **{"telemetry.sdk.name": "opentelemetry"}),
+     "scopeLogs": [{"logRecords": [{"timeUnixNano": str(H + 12), "body": {"stringValue": "not rum"}}]}]},
+]}
+
 EDGE = {
     "logs": [{"resourceLogs": [{"resource": RES, "scopeLogs": [{"scope": {"name": 5, "version": "1"}, "logRecords": [
         {"timeUnixNano": str(H + 5), "observedTimeUnixNano": H + 6, "severityNumber": "9", "severityText": 3,
@@ -118,7 +159,8 @@ def main():
         out = os.path.join(HERE, signal)
         shutil.rmtree(out, ignore_errors=True)
         os.makedirs(out)
-        records += [json.dumps(d, separators=(",", ":")) + "\n" for d in EDGE[signal]]
+        extra = EDGE[signal] + {"traces": [SUMMARY_SPANS], "logs": [SUMMARY_LOGS]}.get(signal, [])
+        records += [json.dumps(d, separators=(",", ":")) + "\n" for d in extra]
         raw = b"".join(gzip.compress(r.encode(), compresslevel=6, mtime=0) for r in records)
         with open(os.path.join(out, "raw.json.gz"), "wb") as f:
             f.write(raw)

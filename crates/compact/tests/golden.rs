@@ -142,43 +142,83 @@ fn check(signal_dir: &str, signal: Signal) -> Vec<String> {
                 .collect::<Vec<_>>()
         ));
     }
+    // Part 3: the summaries.
+    let want_sum = meta["summaries"].as_array().unwrap();
+    let got_sum: Vec<String> = compacted
+        .summaries
+        .iter()
+        .map(|x| {
+            format!(
+                "{} {} {} {} {}",
+                x.table, x.written.relpath, x.written.rows, x.written.min_ts, x.written.max_ts
+            )
+        })
+        .collect();
+    let want_sum_s: Vec<String> = want_sum
+        .iter()
+        .map(|w| format!("{} {}", w["table"].as_str().unwrap(), summary(w)))
+        .collect();
+    if got_sum == want_sum_s {
+        for (x, w) in compacted.summaries.iter().zip(want_sum) {
+            let path = d
+                .join("summaries")
+                .join(w["table"].as_str().unwrap())
+                .join(w["relpath"].as_str().unwrap());
+            let py = read(std::fs::read(path).unwrap());
+            let ours = read(x.written.bytes.clone());
+            compare(
+                &format!("{} {}", x.table, x.written.relpath),
+                &py,
+                &ours,
+                &["ts"],
+                &mut problems,
+            );
+        }
+    } else {
+        problems.push(format!(
+            "{signal_dir} summaries:\n  rust   {got_sum:#?}\n  python {want_sum_s:#?}"
+        ));
+    }
     for (g, w) in got.iter().zip(want) {
         let py = read(std::fs::read(d.join("parquet").join(w["relpath"].as_str().unwrap())).unwrap());
         let ours = read(g.bytes.clone());
-        for (pf, of) in py.schema().fields().iter().zip(ours.schema().fields()) {
-            if pf.name() != of.name() || !pf.data_type().equals_datatype(of.data_type()) {
-                problems.push(format!(
-                    "{} column {}: python {:?}, rust {} {:?}",
-                    g.relpath,
-                    pf.name(),
-                    pf.data_type(),
-                    of.name(),
-                    of.data_type()
-                ));
-            }
+        compare(&g.relpath, &py, &ours, &key_cols(signal), &mut problems);
+    }
+    problems
+}
+
+fn compare(what: &str, py: &RecordBatch, ours: &RecordBatch, key_names: &[&str], problems: &mut Vec<String>) {
+    for (pf, of) in py.schema().fields().iter().zip(ours.schema().fields()) {
+        if pf.name() != of.name() || !pf.data_type().equals_datatype(of.data_type()) {
+            problems.push(format!(
+                "{what} column {}: python {:?}, rust {} {:?}",
+                pf.name(),
+                pf.data_type(),
+                of.name(),
+                of.data_type()
+            ));
         }
-        let (pt, ot) = (rows_text(&py), rows_text(&ours));
-        let names: Vec<String> = py.schema().fields().iter().map(|f| f.name().clone()).collect();
-        let keys: Vec<usize> = key_cols(signal)
-            .iter()
-            .map(|k| names.iter().position(|n| n == k).unwrap())
-            .collect();
-        let key = |r: &Vec<String>| keys.iter().map(|i| r[*i].clone()).collect::<Vec<_>>();
-        if pt.iter().map(key).collect::<Vec<_>>() != ot.iter().map(key).collect::<Vec<_>>() {
-            problems.push(format!("{}: rows in another order", g.relpath));
-        }
-        let (mut ps, mut os) = (pt.clone(), ot.clone());
-        ps.sort();
-        os.sort();
-        for (p, o) in ps.iter().zip(&os) {
-            for (i, (a, b)) in p.iter().zip(o).enumerate() {
-                if a != b {
-                    problems.push(format!("{} {}:\n  python {a}\n  rust   {b}", g.relpath, names[i]));
-                }
+    }
+    let (pt, ot) = (rows_text(py), rows_text(ours));
+    let names: Vec<String> = py.schema().fields().iter().map(|f| f.name().clone()).collect();
+    let keys: Vec<usize> = key_names
+        .iter()
+        .map(|k| names.iter().position(|n| n == k).unwrap())
+        .collect();
+    let key = |r: &Vec<String>| keys.iter().map(|i| r[*i].clone()).collect::<Vec<_>>();
+    if pt.iter().map(key).collect::<Vec<_>>() != ot.iter().map(key).collect::<Vec<_>>() {
+        problems.push(format!("{what}: rows in another order"));
+    }
+    let (mut ps, mut os) = (pt.clone(), ot.clone());
+    ps.sort();
+    os.sort();
+    for (p, o) in ps.iter().zip(&os) {
+        for (i, (a, b)) in p.iter().zip(o).enumerate() {
+            if a != b {
+                problems.push(format!("{what} {}:\n  python {a}\n  rust   {b}", names[i]));
             }
         }
     }
-    problems
 }
 
 #[test]

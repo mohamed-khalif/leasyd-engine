@@ -11,6 +11,7 @@
 pub mod bloom;
 pub mod duck;
 pub mod rows;
+pub mod summaries;
 pub mod write;
 
 use std::io::Read as _;
@@ -74,6 +75,8 @@ impl Default for Options {
 pub struct Compacted {
     /// The files, each with its filter.
     pub written: Vec<Written>,
+    /// The summaries made from the rows.
+    pub summaries: Vec<summaries::Summary>,
     /// Digests of the IDs, by (event day, hour) and group.
     pub digests: std::collections::BTreeMap<(String, String), std::collections::BTreeMap<u8, Vec<u8>>>,
 }
@@ -99,6 +102,7 @@ pub fn compact(
         opts.bloom_attributes.iter().map(String::as_str).collect()
     };
     let digests = bloom::day_digests(all.iter(), &attrs);
+    let summaries = summaries::summarize(signal, &all, batch_id)?;
     let shared = opts
         .one_bloom
         .then(|| bloom::bloom_of(signal, all.iter(), &attrs, opts.fpp));
@@ -107,5 +111,9 @@ pub fn compact(
             .clone()
             .unwrap_or_else(|| bloom::bloom_of(signal, rows.iter(), &attrs, opts.fpp))
     })?;
-    Ok(Compacted { written, digests })
+    Ok(Compacted {
+        written,
+        summaries,
+        digests,
+    })
 }
