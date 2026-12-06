@@ -1,0 +1,25 @@
+[package]
+name = "leasyd-compact"
+description = "Compaction: raw OTLP JSON into the Parquet files queries read"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+arrow.workspace = true
+arrow-schema.workspace = true
+chrono.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+leasyd-ingest.workspace = true
+leasyd-schema.workspace = true
+parquet.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+bytes = "1"
+
+[lints]
+workspace = true

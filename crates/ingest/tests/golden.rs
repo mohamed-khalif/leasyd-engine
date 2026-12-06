@@ -247,18 +247,32 @@ async fn gzipped_records_read_back_the_same() {
     for name in ["logs_pb", "split_by_items", "profiles_pb", "cw_logs"] {
         let case = all.iter().find(|c| c["name"] == name).unwrap();
         let now = case["now"].as_f64().unwrap();
-        let table = Table { items: case["table"].clone(), updates: Arc::new(Mutex::new(Vec::new())) };
+        let table = Table {
+            items: case["table"].clone(),
+            updates: Arc::new(Mutex::new(Vec::new())),
+        };
         let meter = Meter::new(Some(Box::new(table)), 0.0, "support@leasyd.com", now);
         let wal = MemWal::default();
         let config = Config::default();
         assert!(config.gzip_records);
         let mut rng = || 0.5;
-        let mut deps = Deps { config: &config, meter: &meter, wal: &wal, rng: &mut rng, now };
+        let mut deps = Deps {
+            config: &config,
+            meter: &meter,
+            wal: &wal,
+            rng: &mut rng,
+            now,
+        };
         leasyd_ingest::handle(&case["event"], &mut deps).await;
         let stored = wal.0.lock().unwrap();
         let mut text = String::new();
-        flate2::read::MultiGzDecoder::new(&stored[0].2[..]).read_to_string(&mut text).unwrap();
-        let want: String = want_records(&case["expected"]["records"]).into_iter().map(|(_, b)| b).collect();
+        flate2::read::MultiGzDecoder::new(&stored[0].2[..])
+            .read_to_string(&mut text)
+            .unwrap();
+        let want: String = want_records(&case["expected"]["records"])
+            .into_iter()
+            .map(|(_, b)| b)
+            .collect();
         assert_eq!(text, want, "{name}");
     }
 }
