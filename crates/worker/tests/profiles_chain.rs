@@ -193,14 +193,27 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap()
 }
 
-/// The Profiling page's queries (`SERVICES_SQL`, `stacksSql(service)` in `lib/flame.ts`).
-const SERVICES_SQL: &str = "SELECT service, sum(value) AS samples FROM profiles WHERE profile_type = 'cpu'
-GROUP BY service ORDER BY samples DESC LIMIT 500";
-fn stacks_sql(service: &str, profile_type: &str) -> String {
+/// The Profiling page's queries, word for word (`SERVICES_SQL`, `stacksSql`, `deviceStacksSql` in the
+/// web app's `lib/flame.ts`).
+const SERVICES_SQL: &str = "SELECT service, sum(value) FILTER (WHERE profile_type = 'cpu') AS samples,
+  sum(weight_ns) FILTER (WHERE profile_type = 'gpu_kernel_time') AS gpu_ns
+FROM profiles WHERE profile_type IN ('cpu', 'gpu_kernel_time')
+GROUP BY service ORDER BY samples DESC NULLS LAST, gpu_ns DESC LIMIT 500";
+fn stacks_sql(service: &str, profile_type: &str, device: Option<&str>) -> String {
+    let dev = device
+        .map(|d| format!(" AND resource_attributes['gpu.device'] = '{d}'"))
+        .unwrap_or_default();
     format!(
-        "SELECT frames, sum(value) AS samples, sum(weight_ns) AS weight_ns FROM profiles
-WHERE service = '{service}' AND profile_type = '{profile_type}'
-GROUP BY frames ORDER BY weight_ns DESC LIMIT 5000"
+        "SELECT frames, sum(value) AS samples, sum(weight_ns) AS cpu_ns FROM profiles
+WHERE service = '{service}' AND profile_type = '{profile_type}'{dev}
+GROUP BY frames ORDER BY samples DESC LIMIT 5000"
+    )
+}
+fn device_stacks_sql(service: &str) -> String {
+    format!(
+        "SELECT resource_attributes['gpu.device'] AS device, frames, sum(value) AS samples, sum(weight_ns) AS cpu_ns FROM profiles
+WHERE service = '{service}' AND profile_type = 'gpu_kernel_time'
+GROUP BY device, frames ORDER BY samples DESC LIMIT 5000"
     )
 }
 
@@ -224,7 +237,7 @@ async fn a_profilers_request_reaches_the_profiling_pages_queries() {
         );
     }
 
-    let rows = stored.rows(&stacks_sql("checkout", "cpu")).await;
+    let rows = stored.rows(&stacks_sql("checkout", "cpu", None)).await;
     // checkout's three stacks: 30 + 10 + 5 samples at 50 ms each.
     let total: f64 = rows.iter().map(|r| num(&r[1])).sum();
     let cpu_ns: f64 = rows.iter().map(|r| num(&r[2])).sum();
@@ -292,7 +305,7 @@ GROUP BY profile_type, service ORDER BY profile_type",
     );
 
     // GPU time per function: the kernel is the leaf, under the Python stack that launched it.
-    let rows = stored.rows(&stacks_sql(&service, "gpu_kernel_time")).await;
+    let rows = stored.rows(&stacks_sql(&service, "gpu_kernel_time", None)).await;
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(
         frames(&rows[0]),
@@ -332,4 +345,33 @@ WHERE profile_type = 'cpu' AND resource_attributes['gpu.device'] IS NOT NULL",
         )
         .await;
     assert_eq!(cpu_devices, [json!([0])]);
+
+    // The page's own GPU queries: the service list shows both kinds ...
+    let services = stored.rows(SERVICES_SQL).await;
+    assert_eq!(services.len(), 1, "{services:?}");
+    assert!((num(&services[0][1]) - 40.0).abs() < 1e-9, "{services:?}");
+    assert!((num(&services[0][2]) - gpu_ns).abs() < 1.0, "{services:?}");
+    // ... one GPU's flame graph holds only that GPU's kernels ...
+    let one = stored
+        .rows(&stacks_sql(&service, "gpu_kernel_time", Some("1")))
+        .await;
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert_eq!(frames(&one[0]).last(), Some(&"matmul_tiled_kernel"));
+    assert!((num(&one[0][2]) - 20_000_000.0).abs() < 1.0, "{one:?}");
+    // ... and the device table gets each GPU's stacks.
+    let mut by_device: Vec<(String, f64)> = stored
+        .rows(&device_stacks_sql(&service))
+        .await
+        .iter()
+        .map(|r| (r[0].as_str().unwrap().to_owned(), num(&r[3])))
+        .collect();
+    by_device.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    assert_eq!(
+        by_device,
+        [
+            ("0".to_owned(), 10_000_000.0),
+            ("0".to_owned(), 80_000_000.0),
+            ("1".to_owned(), 20_000_000.0)
+        ]
+    );
 }
