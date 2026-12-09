@@ -57,6 +57,16 @@ const SERVICE_FROM: [&str; 11] = [
     "process.executable.name",
 ];
 
+/// A sample's GPU device (Leasyd's GPU profiler labels each kernel with the device it ran on):
+/// stored as the row's `gpu.device` resource attribute, so a function's GPU time can be split by GPU.
+const GPU_DEVICE_FROM: [&str; 3] = [
+    "gpu.device.id",
+    "process.context.label.cuda_device",
+    "cuda_device",
+];
+/// The resource attribute a GPU sample's device is stored as.
+pub const GPU_DEVICE: &str = "gpu.device";
+
 /// The request body -> canonical OTLP JSON of an `ExportProfilesServiceRequest`.
 pub fn parse(body: &[u8], ctype: &str) -> Result<J, HttpError> {
     match ctype {
@@ -181,6 +191,21 @@ impl Dictionary<'_> {
         frames
     }
 
+    /// A sample attribute's value (the first of `keys` it has), from the shared attribute table.
+    fn sample_attr(&self, sample: &J, keys: &[&str]) -> Option<String> {
+        let table = self.d.list("attributeTable");
+        for i in ints(sample, "attributeIndices") {
+            let Some(kv) = at(table, i) else { continue };
+            let key = self.s(int(kv, "keyStrindex"));
+            if keys.contains(&key.as_str())
+                && let Some(v) = value(kv.get("value"), &self.strings).filter(|v| !v.is_empty())
+            {
+                return Some(v);
+            }
+        }
+        None
+    }
+
     fn stack(&mut self, i: i128) -> Vec<String> {
         if let Some(f) = self.stacks.get(&i) {
             return f.clone();
@@ -257,8 +282,12 @@ pub fn to_rows(req: &J, now_ns: i128, oldest_ns: i128, newest_ns: i128) -> (J, i
             Some(slot) => slot.1.clone_from(&service),
             None => resource.push(("service.name".into(), service.clone())),
         }
-        // (type, minute, frames) -> row, in first-seen order.
-        let mut rows: Vec<((String, i128, Vec<String>), (i128, String, i128, i128))> = Vec::new();
+        // (type, minute, frames, GPU device) -> row, in first-seen order.
+        #[allow(clippy::type_complexity, reason = "a local grouping key")]
+        let mut rows: Vec<(
+            (String, i128, Vec<String>, Option<String>),
+            (i128, String, i128, i128),
+        )> = Vec::new();
         for sp in rp.list("scopeProfiles") {
             for p in sp.list("profiles") {
                 let pt = p.get("periodType").unwrap_or(&empty);
@@ -315,7 +344,8 @@ pub fn to_rows(req: &J, now_ns: i128, oldest_ns: i128, newest_ns: i128) -> (J, i
                         continue;
                     }
                     let minute = t - t.rem_euclid(60_000_000_000);
-                    let key = (ptype.clone(), minute, frames);
+                    let device = d.sample_attr(s, &GPU_DEVICE_FROM);
+                    let key = (ptype.clone(), minute, frames, device);
                     match rows.iter_mut().find(|(k, _)| *k == key) {
                         Some((_, row)) => {
                             row.0 = row.0.min(t);
@@ -328,8 +358,19 @@ pub fn to_rows(req: &J, now_ns: i128, oldest_ns: i128, newest_ns: i128) -> (J, i
                 }
             }
         }
-        if !rows.is_empty() {
-            let attrs_j: Vec<J> = resource
+        // One resource entry per GPU device (none for CPU samples): the device is a resource attribute.
+        let mut devices: Vec<Option<String>> = Vec::new();
+        for ((_, _, _, dev), _) in &rows {
+            if !devices.contains(dev) {
+                devices.push(dev.clone());
+            }
+        }
+        for dev in devices {
+            let mut attrs = resource.clone();
+            if let Some(v) = &dev {
+                attrs.push((GPU_DEVICE.to_owned(), v.clone()));
+            }
+            let attrs_j: Vec<J> = attrs
                 .into_iter()
                 .map(|(k, v)| {
                     J::Obj(Obj(vec![
@@ -342,14 +383,18 @@ pub fn to_rows(req: &J, now_ns: i128, oldest_ns: i128, newest_ns: i128) -> (J, i
                 })
                 .collect();
             let rows_j: Vec<J> = rows
-                .into_iter()
-                .map(|((_, _, frames), (t, ty, value, weight))| {
+                .iter()
+                .filter(|((_, _, _, d), _)| *d == dev)
+                .map(|((_, _, frames, _), (t, ty, value, weight))| {
                     J::Obj(Obj(vec![
                         ("t".into(), J::Str(t.to_string())),
-                        ("type".into(), J::Str(ty)),
+                        ("type".into(), J::Str(ty.clone())),
                         ("value".into(), J::Int(value.to_string())),
                         ("weight_ns".into(), J::Str(weight.to_string())),
-                        ("frames".into(), J::Arr(frames.into_iter().map(J::Str).collect())),
+                        (
+                            "frames".into(),
+                            J::Arr(frames.iter().cloned().map(J::Str).collect()),
+                        ),
                     ]))
                 })
                 .collect();
