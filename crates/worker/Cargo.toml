@@ -26,6 +26,9 @@ url.workspace = true
 [dev-dependencies]
 parquet.workspace = true
 tokio.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+leasyd-compact.workspace = true
+leasyd-ingest.workspace = true
 
 [lints]
 workspace = true
